@@ -13,12 +13,14 @@ extends Node
 ##                  {t:"act"} (do what the prompt says)  init.party / person.party: birthdays, anniversaries (office_party.gd)
 ##                  {t:"desks", desks} (office_desks.gd)  {t:"let_in"} (the CEO office let you in)
 ##                  {t:"screen", name} (who is sharing their screen in the meeting room: "Ayesha is", "You are" or "")
+##                  {t:"view", fpp} (first-person view on or off; V toggles it in the office too)
 ##   office -> hub  {t:"desk", desk, owner, name, party} (sat at a desk)  {t:"knock"} (at the CEO office door)
 ##
 ## The CEO office is closed while someone is in it: others knock, and anyone inside can let them in.
 ## Admins walk straight in, and an empty office is open.  {t:"emote", e}  {t:"costume", i}
 ##   office -> hub  {t:"boot", p}  {t:"ready"}  {t:"pos", x, z, dx, dz, m, room, a}  {t:"person", id}
 ##                  {t:"prompt", text, act}  {t:"costumes", names, current}  {t:"look", costume}
+##                  {t:"view", fpp} (the view changed: the page shows it on its button and remembers it)
 ##
 ## An action ("a") is "" or "sit:<seat>", "st:<station>" (standing at the tea bar, an arcade, the
 ## presentation screen) or "e:<emote>". Everyone draws everyone else's action from it.
@@ -174,6 +176,17 @@ var my_costume := 0
 var pending := ""                       # walk there, then do this ("sit:3")
 var target := Vector2.INF               # click / tap to walk here
 var pointer_down := false
+## First-person view (V or the page's button): the camera is your eyes, drag to look around, W/S walk
+## where you look, A/D step sideways, the arrow keys turn. The usual view follows you from above.
+var fpp := false
+var look_yaw := 0.0                     # 0 looks north (-z), like the usual view
+var look_pitch := -0.12
+var press_at := Vector2.INF             # first person: where the button went down (a click, or a drag to look)
+var dragged := false
+const LOOK_SPEED := 0.0045
+const FPP_FOV := 72.0
+const FPP_CEIL := 3.3                   # the ceiling, and the top of the walls, in first person
+var fpp_shell: Node3D                   # those upper walls and ceilings: shown only in first person
 var _anim_t := 0.0
 var _sent := {}
 var _send_t := 0.0
@@ -404,11 +417,13 @@ func _build_world() -> void:
 		if rm.get("open", false) or (rm.get("wash", false)) or rm.id == "lobby0":
 			sign.position = Vector3(c.x, 2.3, float(r[1]) + 0.4); sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		sign.width = (r[2] - r[0] - 2.0) / 0.0075; sign.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		sign.double_sided = false      # first person: from behind the wall it isn't shown back to front
 		world.add_child(sign)
 		room_signs[rm.id] = sign
 		if not rm.get("open", false) and not rm.get("wash", false) and not String(rm.id).begins_with("lobby") and not String(rm.id).begins_with("pray"):
 			floors.light(V(c, 3.2), 13.0, 0.8)
 	var wall_m := mg._tex_mat("grey_plaster", Color(0.94, 0.92, 0.98), 0.5)
+	fpp_shell = Node3D.new(); fpp_shell.visible = fpp; world.add_child(fpp_shell)
 	var top_m := mg._mat(BRAND, 0.5, 0.9)
 	var glow_m := mg._mat(CYAN, 0.3, 2.2)
 	var rail_m := mg._mat(Color(0.55, 0.8, 0.95, 0.3), 0.1)
@@ -426,6 +441,16 @@ func _build_world() -> void:
 		mg._box(Vector3(w.size.x, 1.35, w.size.y), wall_m, V(c, 0.675))
 		mg._box(Vector3(w.size.x + 0.02, 0.06, w.size.y + 0.02), top_m, V(c, 1.35))
 		mg._box(Vector3(w.size.x + 0.03, 0.02, w.size.y + 0.03), glow_m, V(c, 1.39))   # a thin cyan light along every wall top
+		# first person only: the rest of the wall up to the ceiling (from above the walls stay low)
+		if OfficeFloors.level_of(c.x) in OfficeFloors.OPEN: continue
+		var up := mg._box(Vector3(w.size.x, FPP_CEIL - 1.42, w.size.y), wall_m, V(c, (FPP_CEIL + 1.42) / 2.0), fpp_shell)
+		up.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# first person only: a ceiling over the two office floors
+	var ceil_m := mg._mat(Color(0.93, 0.92, 0.95), 0.9)
+	for l in OfficeFloors.LEVELS:
+		if l in OfficeFloors.OPEN: continue
+		var cl := mg._box(Vector3(62, 0.06, 42), ceil_m, Vector3(float(OfficeFloors.X[l]), FPP_CEIL + 0.03, 0), fpp_shell)
+		cl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for d in decor:
 		var o := _oriented(d)
 		if String(o.m).begins_with("rug") and not o.has("y"):   # floors top out at 0.02: a rug lying there flickers
@@ -733,7 +758,7 @@ func _set_my_avatar(look) -> void:
 func _tag(text: String) -> Label3D:
 	var tag := Label3D.new()
 	tag.text = text; tag.font = small; tag.font_size = 54; tag.outline_size = 10
-	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED; tag.no_depth_test = true; tag.pixel_size = 0.006
+	tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED; tag.no_depth_test = not fpp; tag.pixel_size = 0.006
 	world.add_child(tag)
 	return tag
 
@@ -1039,6 +1064,7 @@ func _message(d: Dictionary) -> void:
 		"rooms": set_rooms(d.rooms)
 		"act": _act_key()
 		"let_in": ceo_let_in = true
+		"view": _set_view(bool(d.get("fpp", false)))
 		"screen":     # {name, room}: who is sharing in your meeting room ("" when nobody is)
 			var who := String(d.get("name", ""))
 			var in_room := String(d.get("room", "board"))
@@ -1146,23 +1172,89 @@ func _unhandled_input(e: InputEvent) -> void:
 				if keys[k] in allowed: _travel(keys[k], kind)
 			get_viewport().set_input_as_handled(); return
 		if k == KEY_E or k == KEY_ENTER: _act_key(); return
+		if k == KEY_V: _set_view(not fpp); return
 		var ei := EMOTE_KEYS.find(k)
 		if ei >= 0: _emote(EMOTE_ORDER[ei]); return
 	if e is InputEventMouseButton:
 		var mb := e as InputEventMouseButton
+		if fpp and mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:   # first person: the wheel zooms the lens
+			cam.fov = clampf(cam.fov + (-4.0 if mb.button_index == MOUSE_BUTTON_WHEEL_UP else 4.0), 45.0, 90.0); return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed: zoom = clampf(zoom - 0.1, 0.55, 1.8); return
 		if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed: zoom = clampf(zoom + 0.1, 0.55, 1.8); return
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			pointer_down = mb.pressed
-			if mb.pressed:
-				var hit := _person_at(mb.position)
-				if hit >= 0: _post({t = "person", id = hit}); pointer_down = false; return
-				if _click_thing(mb.position): pointer_down = false; return
-				_aim(mb.position)
+			if fpp:      # first person: drag to look around; a click (no drag) still walks there or uses things
+				if mb.pressed: press_at = mb.position; dragged = false
+				else:
+					if not dragged and press_at != Vector2.INF: _click_screen(mb.position, false)
+					press_at = Vector2.INF
+				return
+			if mb.pressed: _click_screen(mb.position, true)
 	elif e is InputEventMouseMotion and pointer_down:
-		_aim((e as InputEventMouseMotion).position)
+		var mm := e as InputEventMouseMotion
+		if fpp:
+			if not dragged and press_at.distance_to(mm.position) > 6.0: dragged = true
+			if dragged:
+				look_yaw -= mm.relative.x * LOOK_SPEED
+				look_pitch = clampf(look_pitch - mm.relative.y * LOOK_SPEED, -1.25, 0.9)
+			return
+		_aim(mm.position)
 	elif e is InputEventMagnifyGesture:
-		zoom = clampf(zoom / (e as InputEventMagnifyGesture).factor, 0.55, 1.8)
+		if fpp: cam.fov = clampf(cam.fov * (e as InputEventMagnifyGesture).factor, 45.0, 90.0)
+		else: zoom = clampf(zoom / (e as InputEventMagnifyGesture).factor, 0.55, 1.8)
+
+
+## A click or tap: a colleague opens their card, a thing (seat, car, lift...) is used, else walk there.
+## held: the button stays down, so dragging keeps steering (the usual view).
+func _click_screen(pos: Vector2, held: bool) -> void:
+	var hit := _person_at(pos)
+	if hit >= 0: _post({t = "person", id = hit}); pointer_down = false; return
+	if _click_thing(pos): pointer_down = false; return
+	_aim(pos)
+	if not held: pointer_down = false
+
+
+## Switch between the usual view (from above and behind) and first person.
+func _set_view(on: bool) -> void:
+	if on == fpp: return
+	fpp = on
+	if fpp:
+		look_yaw = atan2(-my_dir.x, -my_dir.y) if my_dir != Vector2.ZERO else 0.0
+		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.08
+	else:
+		cam.fov = 50; cam.near = 0.25; cam.rotation = Vector3.ZERO
+		cam.position = Vector3.ZERO     # the follow camera snaps back behind you
+		if my_rig != null: my_rig.visible = true
+	if fpp_shell != null:
+		fpp_shell.visible = fpp
+		if fpp and not fpp_shell.has_meta("lamps"): _ceiling_lamps()
+	for id in people: (people[id].tag as Label3D).no_depth_test = not fpp    # first person: names hide behind walls
+	press_at = Vector2.INF; dragged = false; pointer_down = false
+	_post({t = "view", fpp = fpp})
+
+
+## A glowing panel in the ceiling over each room light (first person; built the first time it's used).
+func _ceiling_lamps() -> void:
+	fpp_shell.set_meta("lamps", true)
+	var lamp_m := mg._mat(Color(1.0, 0.98, 0.92), 0.4, 1.6)
+	for l in floors.lights:
+		if l in OfficeFloors.OPEN: continue
+		for om in floors.lights[l]:
+			var p: Vector3 = (om as Node3D).position
+			if p.y < 2.5: continue       # lamps lower down (a desk lamp, the grill) aren't ceiling lights
+			var lp := mg._box(Vector3(1.4, 0.04, 1.4), lamp_m, Vector3(p.x, FPP_CEIL - 0.02, p.z), fpp_shell)
+			lp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+## First person: keys are relative to where you look (W ahead, A/D sideways).
+func _view_keys(v: Vector2) -> Vector2:
+	if not fpp or v == Vector2.ZERO: return v
+	var c := cos(look_yaw); var sn := sin(look_yaw)
+	return Vector2(v.x * c + v.y * sn, -v.x * sn + v.y * c)
+
+
+func _fwd() -> Vector2:
+	return Vector2(-sin(look_yaw), -cos(look_yaw))
 
 
 static func _rect_dist(r: Rect2, p: Vector2) -> float:
@@ -1290,7 +1382,8 @@ func _keys() -> Vector2:
 		for key in keys:
 			if Input.is_physical_key_pressed(key): return true
 		return false
-	return Vector2((1.0 if k.call([KEY_D, KEY_RIGHT]) else 0.0) - (1.0 if k.call([KEY_A, KEY_LEFT]) else 0.0),
+	var turning := fpp and not my_act.begins_with("drive:")     # first person on foot: the arrows turn you
+	return Vector2((1.0 if k.call([KEY_D] if turning else [KEY_D, KEY_RIGHT]) else 0.0) - (1.0 if k.call([KEY_A] if turning else [KEY_A, KEY_LEFT]) else 0.0),
 		(1.0 if k.call([KEY_S, KEY_DOWN]) else 0.0) - (1.0 if k.call([KEY_W, KEY_UP]) else 0.0))
 
 
@@ -1324,7 +1417,7 @@ func _move(dt: float) -> void:
 
 ## Walking: keys, or towards where you clicked.
 func _walk(dt: float) -> void:
-	var mv := _keys()
+	var mv := _view_keys(_keys())
 	if picker != null and picker.visible: mv = Vector2.ZERO
 	if mv != Vector2.ZERO:
 		target = Vector2.INF; pending = ""
@@ -1482,12 +1575,12 @@ func _process(dt: float) -> void:
 		if String(their[0]) != "": clip = their[0]
 		_animate(rig, v.C, clip, v.act_t if String(v.act) != "" else v.t)
 		var tag: Label3D = v.tag
-		tag.position = Vector3(rig.position.x, 2.35 * float(v.C.get("scale", 1.0)) + maxf(float(their[1]), 0.0) + (0.9 if String(v.act).begins_with("drive:") else 0.0), rig.position.z)
+		tag.position = Vector3(rig.position.x, (2.05 if fpp else 2.35) * float(v.C.get("scale", 1.0)) + maxf(float(their[1]), 0.0) + (0.9 if String(v.act).begins_with("drive:") else 0.0), rig.position.z)
 		tag.visible = float(their[1]) > -3.0
 		if v.dress != null:
 			(v.dress as Node3D).position = rig.position; (v.dress as Node3D).rotation.y = rig.rotation.y
 		var talk: float = v.talk
-		tag.scale = Vector3.ONE * (1.0 + 0.12 * clampf(talk * 3.0, 0.0, 1.0))
+		tag.scale = Vector3.ONE * (1.0 + 0.12 * clampf(talk * 3.0, 0.0, 1.0)) * (0.32 if fpp else 1.0)
 		var foot: MeshInstance3D = v.foot
 		foot.position = Vector3(rig.position.x, 0.03, rig.position.z)
 		foot.visible = linked.has(id)
@@ -1499,6 +1592,8 @@ func _process(dt: float) -> void:
 	floors.tick(dt, busy)
 	party.plates(stations, busy)
 	rides.show_parked(_driven())
+	if fpp:
+		_fpp_camera(dt, C, my_up); return
 	# the camera follows you smoothly at a fixed angle: it never turns, so walking sideways can't make it swing
 	var off := Vector3(0, 11.0, 7.5) * zoom
 	var want := V(my_pos, my_up * 0.7) + off
@@ -1506,6 +1601,27 @@ func _process(dt: float) -> void:
 	else: cam.position = cam.position.lerp(want, 1.0 - exp(-dt * 8.0))
 	cam.look_at(cam.position - off + Vector3(0, 0.8, 0), Vector3.UP)
 	if my_dress != null: my_dress.visible = my_rig.visible
+
+
+## First person: the camera is at your eyes; you don't see yourself, your name tag or your ring.
+var _fpp_act := ""
+func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
+	var driving := my_act.begins_with("drive:")
+	var seated := my_act.begins_with("sit:") or my_act.begins_with("st:")
+	if my_act != _fpp_act:      # sitting down, at a station or getting in a car: look the way you now face
+		_fpp_act = my_act
+		if (seated or driving) and my_dir != Vector2.ZERO: look_yaw = atan2(-my_dir.x, -my_dir.y)
+	if get_window().has_focus() and not driving and _fake_keys == "":    # the arrow keys turn you
+		var turn := (1.0 if Input.is_physical_key_pressed(KEY_LEFT) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_RIGHT) else 0.0)
+		look_yaw += turn * 2.2 * dt
+	if driving: look_yaw = lerp_angle(look_yaw, atan2(-my_dir.x, -my_dir.y), clampf(dt * 6.0, 0.0, 1.0))
+	elif not my_moving and not seated and my_act != "jump" and my_act != "chute":
+		my_dir = _fwd()     # standing: you face where you look, so colleagues see you turn
+	var eye := (1.3 if driving else (1.12 if seated else 1.62)) * float(C.get("scale", 1.0))
+	cam.position = my_rig.position + Vector3(0, eye + up, 0)
+	cam.rotation = Vector3(look_pitch, look_yaw, 0)
+	my_rig.visible = false; my_tag.visible = false; my_ring.visible = false
+	if my_dress != null: my_dress.visible = false
 
 
 func _animate(rig, C: Dictionary, clip: String, t: float) -> void:
@@ -1580,6 +1696,8 @@ func _start_demo() -> void:
 				if _stand_spot(st.p, st.face) == Vector2.INF: bad += 1; print("NO ROOM TO STAND: ", st.kind, " ", st.p, " ", room_at(st.p))
 			print("check-seats: %d seats/stations, %d stuck" % [seats.size() + stations.size(), bad]); get_tree().quit()
 		if a.begins_with("--zoom="): zoom = float(a.substr(7))
+		if a == "--fpp": _set_view(true)
+		if a.begins_with("--yaw="): look_yaw = deg_to_rad(float(a.substr(6)))
 		if a == "--puffs": floors.always_puff = true
 		if a == "--look":
 			_set_my_avatar({model = "female", skin = "#b57d56", hair_style = "hair_ponytail", hair = "#6b4423", face = "none", glasses = true, outfit = "pakistani", colour = "#26b1ce"})
