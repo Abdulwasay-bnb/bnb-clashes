@@ -48,29 +48,16 @@ for o in list(bpy.data.objects):   # start from an empty scene (keeps the add-on
     bpy.data.objects.remove(o)
 import addon_utils
 addon_utils.enable("bl_ext.user_default.vrm", default_set=True)
-body = HumanService.create_human(macro_detail_dict=LOOK["macro"], detailed_helpers=True, extra_vertex_groups=True)
-rig = HumanService.add_builtin_rig(body, "mixamo")
-HumanService.set_character_skin(first(path("skins", LOOK["skin"]), ".mhmat"), body, skin_type="GAMEENGINE")
-
-
-def add(kind, folder, name=None):
-    f = first(path(kind, folder), ".mhclo")
-    return HumanService.add_mhclo_asset(f, body, asset_type=name or kind.capitalize(), subdiv_levels=0, material_type="MAKESKIN")
-
-
-eyes = add("eyes", "low-poly", "Eyes")
-brows = add("eyebrows", LOOK["brows"], "Eyebrows")
-lashes = add("eyelashes", "eyelashes01", "Eyelashes")
-hair = add("hair", LOOK["hair"], "Hair")
-suit = add("clothes", LOOK["suit"], "Clothes")
-shoes = add("clothes", LOOK["shoes"], "Clothes")
-
-
-# ---------------------------------------------------------------- bake: one plain mesh per part, T-pose rest
 import bmesh
 
 ctx = bpy.context
-meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+
+# haircuts in the file; the game shows the one matching a person's hair style (vrm_rig.gd REAL_HAIR)
+HAIRS = {"male": ["short02", "short01", "short03", "short04", "afro01", "long01", "ponytail01"],
+         "female": ["long01", "ponytail01", "braid01", "bob01", "bob02", "short02", "afro01"]}[SEX]
+# body shapes, as blend shapes on every mesh: MakeHuman's macros moved from the base look
+SHAPES = {"slim": {"weight": 0.18, "muscle": 0.4}, "heavy": {"weight": 0.92, "muscle": 0.5},
+          "muscular": {"weight": 0.55, "muscle": 0.95}}
 
 
 def bake_shape(o):
@@ -90,30 +77,64 @@ def apply_mod(o, m):
         bpy.ops.object.modifier_apply(modifier=m.name)
 
 
-for o in meshes:
-    bake_shape(o)
-    # masks (helpers, body hidden under clothes) and the like become real geometry; the armature stays
-    for m in list(o.modifiers):
-        if m.type != "ARMATURE":
-            apply_mod(o, m)
+def build(macro, skin=True):
+    """A MakeHuman person in a T-pose with everything baked into plain meshes: {role: object}, rig."""
+    body = HumanService.create_human(macro_detail_dict=macro, detailed_helpers=True, extra_vertex_groups=True)
+    rig = HumanService.add_builtin_rig(body, "mixamo")
+    if skin:
+        HumanService.set_character_skin(first(path("skins", LOOK["skin"]), ".mhmat"), body, skin_type="GAMEENGINE")
 
-# T-pose: arms, forearms and hands straight out to the sides (Blender: the person faces -Y, their left is +X)
-ctx.view_layer.objects.active = rig
-bpy.ops.object.mode_set(mode="POSE")
-for side, sgn in (("Left", 1), ("Right", -1)):
-    for part in ("Arm", "ForeArm", "Hand"):
-        pb = rig.pose.bones[f"mixamorig:{side}{part}"]
-        ctx.view_layer.update()
-        cur = pb.matrix.to_3x3() @ Vector((0, 1, 0))
-        rot = cur.rotation_difference(Vector((sgn, 0, 0))).to_matrix().to_4x4()
-        t = pb.matrix.to_translation()
-        pb.matrix = Matrix.Translation(t) @ rot @ Matrix.Translation(-t) @ pb.matrix
-ctx.view_layer.update()
-bpy.ops.object.mode_set(mode="OBJECT")
-for o in meshes:
-    for m in list(o.modifiers):
-        if m.type == "ARMATURE":
-            apply_mod(o, m)
+    def add(kind, folder, name=None):
+        f = first(path(kind, folder), ".mhclo")
+        return HumanService.add_mhclo_asset(f, body, asset_type=name or kind.capitalize(), subdiv_levels=0, material_type="MAKESKIN")
+
+    parts = {"body": body, "eyes": add("eyes", "low-poly", "Eyes"), "brows": add("eyebrows", LOOK["brows"], "Eyebrows"),
+             "lashes": add("eyelashes", "eyelashes01", "Eyelashes")}
+    for h in HAIRS:
+        parts["hair:" + h] = add("hair", h, "Hair")
+    parts["suit"] = add("clothes", LOOK["suit"], "Clothes")
+    parts["shoes"] = add("clothes", LOOK["shoes"], "Clothes")
+    for o in parts.values():
+        bake_shape(o)
+        # masks (helpers, body hidden under clothes) and the like become real geometry; the armature stays
+        for m in list(o.modifiers):
+            if m.type != "ARMATURE":
+                apply_mod(o, m)
+    # T-pose: arms, forearms and hands straight out to the sides (Blender: the person faces -Y, their left is +X)
+    ctx.view_layer.objects.active = rig
+    bpy.ops.object.mode_set(mode="POSE")
+    for side, sgn in (("Left", 1), ("Right", -1)):
+        for part in ("Arm", "ForeArm", "Hand"):
+            pb = rig.pose.bones[f"mixamorig:{side}{part}"]
+            ctx.view_layer.update()
+            cur = pb.matrix.to_3x3() @ Vector((0, 1, 0))
+            rot = cur.rotation_difference(Vector((sgn, 0, 0))).to_matrix().to_4x4()
+            t = pb.matrix.to_translation()
+            pb.matrix = Matrix.Translation(t) @ rot @ Matrix.Translation(-t) @ pb.matrix
+    ctx.view_layer.update()
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for o in parts.values():
+        for m in list(o.modifiers):
+            if m.type == "ARMATURE":
+                apply_mod(o, m)
+    return parts, rig
+
+
+# the body shapes first: build each, keep its vertex positions, throw it away
+shape_co = {}
+for sname, change in SHAPES.items():
+    macro = dict(LOOK["macro"]); macro.update(change)
+    vparts, vrig = build(macro, skin=False)
+    shape_co[sname] = {role: [v.co.copy() for v in o.data.vertices] for role, o in vparts.items()}
+    for o in list(vparts.values()) + [vrig]:
+        bpy.data.objects.remove(o, do_unlink=True)
+    for o in [o for o in bpy.data.objects]:     # anything else the variant left behind (helpers)
+        bpy.data.objects.remove(o, do_unlink=True)
+
+parts, rig = build(LOOK["macro"])
+body, eyes, brows, lashes, suit, shoes = (parts[k] for k in ("body", "eyes", "brows", "lashes", "suit", "shoes"))
+hairs = {k[5:]: o for k, o in parts.items() if k.startswith("hair:")}
+meshes = list(parts.values())
 ctx.view_layer.objects.active = rig
 bpy.ops.object.mode_set(mode="POSE")
 bpy.ops.pose.armature_apply(selected=False)
@@ -123,6 +144,18 @@ for o in meshes:
     o.matrix_parent_inverse = rig.matrix_world.inverted()
     m = o.modifiers.new("Armature", "ARMATURE")
     m.object = rig
+# the shapes as blend shapes (only where the vertex counts match: they should everywhere)
+for role, o in parts.items():
+    for sname, cos in shape_co.items():
+        co = cos.get(role)
+        if co is None or len(co) != len(o.data.vertices):
+            print("shape", sname, "skipped on", role, None if co is None else len(co), len(o.data.vertices))
+            continue
+        if not o.data.shape_keys:
+            o.shape_key_add(name="Basis", from_mix=False)
+        k = o.shape_key_add(name="body_" + sname, from_mix=False)
+        for d, c in zip(k.data, co):
+            d.co = c
 
 
 # ---------------------------------------------------------------- split parts the game colours separately
@@ -147,6 +180,143 @@ def partition(o, take, name):
 # the face as its own mesh (the game measures it to fit hats, glasses and beards)
 head_gi = body.vertex_groups["mixamorig:Head"].index
 face = partition(body, lambda f, dl: all(v[dl].get(head_gi, 0.0) > 0.5 for v in f.verts), "Face")
+
+
+# ---------------------------------------------------------------- facial hair and glasses, fitted to this face
+# (hidden unless the person has them: vrm_rig.gd _real_variety)
+import numpy as np
+
+
+def strand_texture(name, size=256, seed=1):
+    """Short dark hair strands on a clear background (the game tints them the person's hair colour)."""
+    rng = np.random.default_rng(seed)
+    a = np.zeros((size, size), np.float32)
+    for _ in range(6500):
+        x, y = rng.integers(0, size, 2)
+        ang = math.pi / 2 + rng.normal(0, 0.35)
+        ln = rng.integers(4, 10)
+        for t in range(ln):
+            xx = int(x + math.cos(ang) * t) % size
+            yy = int(y + math.sin(ang) * t) % size
+            for dx in (0, 1):
+                a[yy, (xx + dx) % size] = max(a[yy, (xx + dx) % size], 0.75 + 0.25 * rng.random())
+    img = bpy.data.images.new(name, size, size, alpha=True)
+    px = np.zeros((size, size, 4), np.float32)
+    px[..., 0] = px[..., 1] = px[..., 2] = 0.35
+    px[..., 3] = a
+    img.pixels = px.ravel()
+    img.pack()
+    return img
+
+
+def shell(src, keep, name, lift, uv_scale=14.0):
+    """A copy of the faces of src whose verts all pass keep(co), pushed out along the normals by lift
+    (every shape key too), with a flat front-on UV for the strand texture."""
+    o = src.copy(); o.data = src.data.copy(); o.name = name
+    ctx.collection.objects.link(o)
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    bm.normal_update()
+    gone = [f for f in bm.faces if not all(keep(v.co) for v in f.verts)]
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.normal_update()
+    for v in bm.verts:
+        n = v.normal.copy()
+        v.co += n * lift
+        for layer in bm.verts.layers.shape.values():
+            v[layer] += n * lift
+    uv = bm.loops.layers.uv.active or bm.loops.layers.uv.new()
+    for f in bm.faces:
+        for l in f.loops:
+            l[uv].uv = (l.vert.co.x * uv_scale, l.vert.co.z * uv_scale)
+    bm.to_mesh(o.data); bm.free()
+    return o
+
+
+fv = [face.matrix_world @ v.co for v in face.data.vertices]
+nose = min(fv, key=lambda c: c.y)                       # the nose tip sticks out furthest (the person faces -Y)
+eyes_w = [eyes.matrix_world @ v.co for v in eyes.data.vertices]
+eye_l = sum((c for c in eyes_w if c.x > 0), Vector()) / max(1, sum(1 for c in eyes_w if c.x > 0))
+eye_r = sum((c for c in eyes_w if c.x < 0), Vector()) / max(1, sum(1 for c in eyes_w if c.x < 0))
+eye_z = (eye_l.z + eye_r.z) / 2
+head_mid_y = (min(c.y for c in fv) + max(c.y for c in fv)) / 2
+nose_base = nose.z - 0.018
+mouth_z = nose.z - 0.045
+print("face landmarks: nose", tuple(round(x, 3) for x in nose), "eyes z", round(eye_z, 3), "mid y", round(head_mid_y, 3))
+
+
+def in_beard(c):
+    if c.y > head_mid_y - 0.005:                         # only the front of the head (not round the back of the neck)
+        return False
+    lips = abs(c.x) < 0.028 and mouth_z - 0.014 < c.z < nose_base
+    if lips:
+        return False
+    if c.z < nose_base - 0.004:
+        return True
+    return c.z < eye_z - 0.03 and abs(c.x) > 0.052      # up the cheeks to the sideburns
+
+
+def in_mustache(c):
+    return c.y < nose.y + 0.035 and abs(c.x) < 0.032 and mouth_z + 0.004 < c.z < nose_base - 0.003
+
+
+if not FEMALE:
+    hair_mat = mat_strands = None
+    beard = shell(face, in_beard, "Beard", 0.0035)
+    mustache = shell(face, in_mustache, "Mustache", 0.004)
+    beard_img = strand_texture("beard_strands", seed=3)
+
+
+def glasses_mesh():
+    """Thin black frames round both eyes, a bridge, and arms back to the ears."""
+    import mathutils
+    parts = []
+    front_y = min(c.y for c in eyes_w) - 0.016
+    half_w = max(abs(c.x) for c in fv if abs(c.z - eye_z) < 0.02 and c.y < head_mid_y) + 0.003     # the temples, not the ears
+    for e in (eye_l, eye_r):
+        bpy.ops.mesh.primitive_torus_add(major_radius=0.023, minor_radius=0.0018, major_segments=28, minor_segments=6,
+                                         location=(e.x, front_y, e.z - 0.002), rotation=(math.pi / 2, 0, 0))
+        ring = bpy.context.object; ring.scale = (1.15, 0.8, 1.0)
+        parts.append(ring)
+        bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.022, depth=0.001, location=(e.x, front_y, e.z - 0.002),
+                                            rotation=(math.pi / 2, 0, 0))
+        lens = bpy.context.object; lens.scale = (1.15, 0.8, 1.0); lens.name = "lens"
+        parts.append(lens)
+    def bar(p, q, r=0.0016):
+        p = mathutils.Vector(p); q = mathutils.Vector(q); d = q - p
+        bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=r, depth=d.length, location=(p + q) / 2)
+        b = bpy.context.object; b.rotation_mode = "QUATERNION"; b.rotation_quaternion = d.to_track_quat("Z", "Y")
+        parts.append(b)
+    bar((eye_r.x + 0.026, front_y, eye_z + 0.004), (eye_l.x - 0.026, front_y, eye_z + 0.004))
+    for sx, e in ((1, eye_l), (-1, eye_r)):
+        hinge = (e.x + sx * 0.026, front_y, eye_z + 0.003)
+        bar(hinge, (sx * half_w, front_y + 0.02, eye_z + 0.003))
+        bar((sx * half_w, front_y + 0.02, eye_z + 0.003), (sx * (half_w - 0.002), head_mid_y + 0.035, eye_z - 0.012))
+    frame_m = bpy.data.materials.new("GlassesFrame"); frame_m.use_nodes = True
+    frame_m.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.02, 0.02, 0.025, 1)
+    frame_m.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.3
+    lens_m = bpy.data.materials.new("GlassesLens"); lens_m.use_nodes = True
+    lb = lens_m.node_tree.nodes["Principled BSDF"]
+    lb.inputs["Base Color"].default_value = (0.75, 0.85, 0.95, 1); lb.inputs["Alpha"].default_value = 0.18
+    lb.inputs["Roughness"].default_value = 0.05
+    if hasattr(lens_m, "surface_render_method"): lens_m.surface_render_method = "BLENDED"
+    for o in parts:
+        o.data.materials.clear()
+        o.data.materials.append(lens_m if o.name.startswith("lens") else frame_m)
+    with ctx.temp_override(active_object=parts[0], selected_editable_objects=parts, selected_objects=parts):
+        bpy.ops.object.join()
+    g = parts[0]; g.name = "Glasses"
+    with ctx.temp_override(object=g, active_object=g, selected_objects=[g]):
+        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    vg = g.vertex_groups.new(name="mixamorig:Head")
+    vg.add(list(range(len(g.data.vertices))), 1.0, "REPLACE")
+    g.parent = rig
+    g.matrix_parent_inverse = rig.matrix_world.inverted()
+    m = g.modifiers.new("Armature", "ARMATURE"); m.object = rig
+    return g
+
+
+glasses = glasses_mesh()
 
 
 # the suit: shirt and trousers are separate pieces of cloth; the higher ones are the top
@@ -220,7 +390,19 @@ plain_material(face, "Face_00_SKIN", size=2048)
 plain_material(eyes, "EyeBall", size=512)
 plain_material(brows, "FaceBrow", alpha=True, size=512)
 plain_material(lashes, "FaceEyelash", alpha=True, size=512)
-plain_material(hair, "Hair", alpha=True)
+if not FEMALE:
+    for o in (beard, mustache):     # "Hair" in the name: the game gives it the person's hair colour
+        m = bpy.data.materials.new("HairFacial" + o.name)
+        m.use_nodes = True
+        nt = m.node_tree; b = nt.nodes["Principled BSDF"]
+        tex = nt.nodes.new("ShaderNodeTexImage"); tex.image = beard_img
+        nt.links.new(tex.outputs["Color"], b.inputs["Base Color"]); nt.links.new(tex.outputs["Alpha"], b.inputs["Alpha"])
+        b.inputs["Roughness"].default_value = 0.8
+        if hasattr(m, "surface_render_method"): m.surface_render_method = "BLENDED"
+        o.data.materials.clear(); o.data.materials.append(m)
+for h, o in hairs.items():
+    plain_material(o, "Hair", alpha=True, size=512)
+    o.name = "Hair_" + h          # the game shows one of these (vrm_rig.gd REAL_HAIR)
 plain_material(suit, "Tops")
 plain_material(bottoms, "Bottoms")
 plain_material(shoes, "Shoes", size=512)

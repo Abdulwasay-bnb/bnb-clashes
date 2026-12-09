@@ -11,6 +11,10 @@ extends RefCounted
 
 ## Realistic furniture (Poly Haven, CC0) in place of the matching Kenney pieces. Each is fitted to the
 ## piece's footprint without stretching.
+## Seat height above a plain chair's for the swapped-in sofas and armchairs (metres).
+## Swapped models that face the other way from the blocks they replace.
+const FURNITURE_YAW := {}
+const SEAT_LIFT := {"loungeSofa": 0.12, "loungeSofaLong": 0.12, "loungeDesignSofa": 0.12, "loungeChair": 0.08, "loungeChairRelax": 0.08}
 const FURNITURE := {
 	"pottedPlant": "potted_plant_04",
 	"chair": "painted_wooden_chair_01", "loungeChair": "modern_arm_chair_01", "loungeChairRelax": "modern_arm_chair_01",
@@ -162,3 +166,40 @@ static func _bounds(n: Node3D) -> AABB:
 		box = bb if first else box.merge(bb)
 		first = false
 	return box
+
+
+## Something held in the hand: built in a frame where +X runs along the fingers, +Y is the back
+## of the hand and Z is across the palm (office_main.gd turns it to fit the hand bone).
+static func hand_prop(kind: String) -> Node3D:
+	var root := Node3D.new()
+	var part := func(mesh: Mesh, col: Color, pos: Vector3, rot := Vector3.ZERO, glow := 0.0) -> void:
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		var m := StandardMaterial3D.new()
+		m.albedo_color = col; m.roughness = 0.6
+		if glow > 0.0:
+			m.emission_enabled = true; m.emission = col; m.emission_energy_multiplier = glow
+		mi.material_override = m
+		mi.position = pos; mi.rotation = rot
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+	var tube := func(r: float, h: float) -> CylinderMesh:
+		var c := CylinderMesh.new()
+		c.top_radius = r; c.bottom_radius = r; c.height = h; c.radial_segments = 10; c.rings = 1
+		return c
+	var across := Vector3(PI / 2, 0, 0)     # a cylinder along Z
+	match kind:
+		"smoke":     # between the first two fingers, the lit end away from the palm
+			part.call(tube.call(0.0042, 0.026), Color(0.85, 0.55, 0.25), Vector3(0.075, -0.004, 0.0), across)
+			part.call(tube.call(0.0042, 0.05), Color(0.96, 0.95, 0.92), Vector3(0.075, -0.004, -0.038), across)
+			part.call(tube.call(0.0044, 0.006), Color(1.0, 0.35, 0.08), Vector3(0.075, -0.004, -0.066), across, 3.0)
+		"vape":      # a slim pen in the fist
+			part.call(tube.call(0.007, 0.1), Color(0.12, 0.13, 0.16), Vector3(0.06, -0.02, -0.02), across)
+			part.call(tube.call(0.0072, 0.012), Color(0.3, 0.75, 1.0), Vector3(0.06, -0.02, -0.065), across, 2.0)
+			part.call(tube.call(0.004, 0.014), Color(0.85, 0.85, 0.88), Vector3(0.06, -0.02, -0.078), across)
+		"tea":       # a small cup, upright when the hand is raised
+			var cup := CylinderMesh.new()
+			cup.top_radius = 0.035; cup.bottom_radius = 0.027; cup.height = 0.075; cup.radial_segments = 14
+			part.call(cup, Color(0.95, 0.95, 0.93), Vector3(0.07, -0.035, -0.02))
+			part.call(tube.call(0.031, 0.004), Color(0.55, 0.32, 0.16), Vector3(0.07, 0.0, -0.02))
+	return root

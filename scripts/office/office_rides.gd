@@ -12,6 +12,10 @@ extends RefCounted
 ## The jump: on the rooftop's west edge, press E. "jump" (a run-up, over the railing, the chute opens
 ## and you drop out of sight), then you come down over the parking under the chute ("chute") and land.
 ## Both are played from the act's clock, so everyone on either level sees the same thing.
+##
+## The leap (no parachute, just for fun): from the second pad, "leap" (run-up, over the railing, falling
+## out of sight), then "flop" (you land flat on the parking, cartoon stars round your head), then
+## "getup" (you're back on the roof by the pad, getting up). Nobody gets hurt: it's a cartoon flop.
 
 const CAR_MAX := 9.0
 const BIKE_MAX := 7.5
@@ -23,12 +27,17 @@ const JUMP_T := 2.4
 const CHUTE_T := 3.4
 const CHUTE_FROM := 14.0                            # how high over the parking you come in
 const LAND := Vector2(-108.0, 2.0)                  # where you land: the open lane in the middle
+const LEAP_T := 2.0
+const FLOP_T := 4.2
+const FLOP_AT := Vector2(-113.0, 3.0)               # where the leap ends up, beside the parachute landing
+const FALL_FROM := 12.0
 
 var main
 var floors: OfficeFloors
 var mg
 var rides := {}               # person key -> the vehicle node they're driving
 var chutes := {}              # person key -> their parachute node
+var stars := {}               # person key -> the dizzy stars round their head
 var speed := 0.0              # yours, while driving
 var backing := false          # driving to a tapped spot: backing up to turn round
 var bumped := false
@@ -49,7 +58,12 @@ static func is_car(i: int) -> bool:
 
 
 static func busy_act(act: String) -> bool:
-	return act.begins_with("drive:") or act == "jump" or act == "chute"
+	return act.begins_with("drive:") or airborne(act)
+
+
+## Jumping off the roof, either way, or getting back up after the leap.
+static func airborne(act: String) -> bool:
+	return act in ["jump", "chute", "leap", "flop", "getup"]
 
 
 # ---------------------------------------------------------------- driving
@@ -133,28 +147,36 @@ func _vehicle(i: int) -> Node3D:
 
 # ---------------------------------------------------------------- the jump
 func _chute() -> Node3D:
+	# a ram-air canopy like a skydiver's: a curved row of cells across the person's shoulders, the
+	# lines fanning down to the hands
 	var n := Node3D.new()
-	var canopy := MeshInstance3D.new()
-	var s := SphereMesh.new(); s.radius = 1.4; s.height = 1.2; s.is_hemisphere = true; s.radial_segments = 16; s.rings = 6
-	canopy.mesh = s; canopy.material_override = mg._mat(Color(0.149, 0.694, 0.808), 0.6, 0.15)
-	canopy.position = Vector3(0, 4.0, 0); canopy.scale = Vector3(1, 0.55, 1)
-	n.add_child(canopy)
-	for k in 4:      # stripes round the canopy
-		var st := MeshInstance3D.new()
-		var b := BoxMesh.new(); b.size = Vector3(0.24, 0.02, 2.82)
-		st.mesh = b; st.material_override = mg._mat([Color(1.0, 0.45, 0.7), Color(1.0, 0.82, 0.3)][k % 2], 0.6, 0.2)
-		st.position = Vector3(0, 4.0 + 0.67, 0); st.rotation.y = PI / 4.0 * k
-		n.add_child(st)
-	var line: StandardMaterial3D = mg._mat(Color(0.95, 0.95, 0.95), 0.9)
-	for k in 6:
-		var a := TAU * k / 6.0
-		var top := Vector3(cos(a) * 1.35, 4.0, sin(a) * 1.35); var hand := Vector3(cos(a) * 0.2, 1.55, sin(a) * 0.15)
-		var m := MeshInstance3D.new()
-		var c := CylinderMesh.new(); c.top_radius = 0.008; c.bottom_radius = 0.008; c.height = top.distance_to(hand); c.radial_segments = 4
-		m.mesh = c; m.material_override = line; m.position = (top + hand) / 2.0
-		var up := (top - hand).normalized()
-		m.basis = Basis(up.cross(Vector3.UP).normalized(), -acos(clampf(up.dot(Vector3.UP), -1.0, 1.0)))
-		n.add_child(m)
+	var cols := [Color(0.149, 0.694, 0.808), Color(1.0, 0.82, 0.3), Color(1.0, 0.45, 0.6)]
+	var cells := 9
+	var span := 2.9
+	var line: StandardMaterial3D = mg._mat(Color(0.92, 0.92, 0.92), 0.9)
+	for k in cells:
+		var u := (k + 0.5) / float(cells) - 0.5          # -0.5 .. 0.5 across the span
+		var ang := u * 1.25                               # the canopy's arc
+		var top := Vector3(sin(ang) * span * 0.62, 3.2 + cos(ang) * 0.75, 0.0)
+		var cell := MeshInstance3D.new()
+		var bm := BoxMesh.new(); bm.size = Vector3(span / cells * 1.02, 0.2, 1.05)
+		cell.mesh = bm
+		var m: StandardMaterial3D = mg._mat(cols[[0, 1, 0, 2, 0, 2, 0, 1, 0][k]], 0.7, 0.1)
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		cell.material_override = m
+		cell.position = top; cell.rotation.z = -ang
+		n.add_child(cell)
+		if k % 2 == 0:      # lines from the cell's front and back edges down to the hand on that side
+			var hand := Vector3(0.22 if u > 0.0 else -0.22, 1.5, 0.0)
+			for dz in [-0.4, 0.4]:
+				var from := top + Vector3(0, -0.1, dz)
+				var lm := MeshInstance3D.new()
+				var c := CylinderMesh.new(); c.top_radius = 0.006; c.bottom_radius = 0.006; c.height = from.distance_to(hand); c.radial_segments = 4
+				lm.mesh = c; lm.material_override = line; lm.position = (from + hand) / 2.0
+				var up := (from - hand).normalized()
+				var ax := up.cross(Vector3.UP)
+				if ax.length() > 0.001: lm.basis = Basis(ax.normalized(), -acos(clampf(up.dot(Vector3.UP), -1.0, 1.0)))
+				n.add_child(lm)
 	main.world.add_child(n)
 	return n
 
@@ -178,6 +200,49 @@ static func chute_at(t: float) -> Array:
 	return [0.0, 0.0, clampf(1.0 - (t - fall) / 0.35, 0.0, 1.0), "intro_hard_landing"]
 
 
+## The leap at time t: [forward, up, clip, clip time (-1: the act's clock)].
+static func leap_at(t: float) -> Array:
+	if t < 0.5: return [t / 0.5 * 0.7, 0.0, "m_run", -1.0]
+	if t < 1.1:
+		var u := (t - 0.5) / 0.6
+		return [0.7 + u * 1.8, sin(u * PI * 0.85) * 1.3, "win_jump", -1.0]
+	var u2 := (t - 1.1) / (LEAP_T - 1.1)
+	return [2.5 + u2 * 1.0, 1.3 * (1.0 - u2) - 16.0 * u2 * u2, "fall_fly", t - 1.1]
+
+
+## Landing flat on the parking at time t: [up, clip, clip time, stars 0..1].
+static func flop_at(t: float) -> Array:
+	var drop := 0.45
+	if t < drop:
+		var u := t / drop
+		return [FALL_FROM * (1.0 - u * u), "fall_fly", 0.3 + t, 0.0]
+	var lie := t - drop
+	var clen := Fighter._len("fall_forward")
+	return [0.0, "fall_forward", minf(lie * 1.3, clen - 0.02), clampf((lie - 0.6) / 0.3, 0.0, 1.0)]
+
+
+static func getup_t() -> float:      # the getting-up clip, played at double speed
+	return Fighter._len("getup") / 2.0
+
+
+func _stars() -> Node3D:
+	var n := Node3D.new()
+	var m: StandardMaterial3D = mg._mat(Color(1.0, 0.85, 0.2), 0.4, 0.2)
+	m.emission_enabled = true; m.emission = Color(1.0, 0.8, 0.2); m.emission_energy_multiplier = 1.5
+	for k in 5:
+		var st := MeshInstance3D.new()
+		var pm := PrismMesh.new(); pm.size = Vector3(0.14, 0.14, 0.04)
+		st.mesh = pm; st.material_override = m
+		var a := TAU * k / 5.0
+		st.position = Vector3(cos(a) * 0.38, sin(a * 2.0) * 0.04, sin(a) * 0.38)
+		var st2 := MeshInstance3D.new()      # a second, upside-down prism makes a little star
+		st2.mesh = pm; st2.material_override = m; st2.rotation.z = PI; st2.position.y = -0.035
+		st.add_child(st2)
+		n.add_child(st)
+	main.world.add_child(n)
+	return n
+
+
 # ---------------------------------------------------------------- each frame
 ## Place a person who's driving / jumping. key: their id (-1 for you). Returns the clip to play
 ## ("" = not riding, leave them as they are), and how high they are (for the camera).
@@ -198,6 +263,27 @@ func pose(key: int, act: String, rig: Node3D, dir: Vector2, t: float) -> Array:
 		return ["m_sit", 0.0]
 	_drop_ride(key)
 	rig.visible = true
+	if act != "flop": _drop_stars(key)
+	if act == "leap":
+		_drop_chute(key)
+		var l := leap_at(t)
+		rig.position += Vector3(dir.x, 0, dir.y) * float(l[0]) + Vector3(0, float(l[1]), 0)
+		return [String(l[2]), float(l[1]), float(l[3])]
+	if act == "flop":
+		_drop_chute(key)
+		var f := flop_at(t)
+		rig.position.y += float(f[0])
+		if float(f[3]) > 0.0:
+			if not stars.has(key): stars[key] = _stars()
+			var sn: Node3D = stars[key]
+			# round the head, which lies about a body-length ahead of the feet once flat
+			sn.position = rig.position + Vector3(dir.x, 0, dir.y) * 0.6 + Vector3(0, 0.4, 0)
+			sn.rotation.y = t * 4.0
+			sn.scale = Vector3.ONE * float(f[3])
+		return [String(f[1]), float(f[0]), float(f[2])]
+	if act == "getup":
+		_drop_chute(key)
+		return ["getup", 0.0, minf(t * 2.0, Fighter._len("getup") - 0.02)]
 	if act == "jump" or act == "chute":
 		var s: Array = jump_at(t) if act == "jump" else chute_at(t)
 		var fwd := Vector3(dir.x, 0, dir.y)
@@ -206,8 +292,12 @@ func pose(key: int, act: String, rig: Node3D, dir: Vector2, t: float) -> Array:
 		if float(s[2]) > 0.0:
 			if not chutes.has(key): chutes[key] = _chute()
 			var c: Node3D = chutes[key]
-			c.position = rig.position; c.rotation.y = rig.rotation.y
-			c.scale = Vector3(0.3 + 0.7 * float(s[2]), float(s[2]), 0.3 + 0.7 * float(s[2]))
+			var o := float(s[2])
+			# open: just behind the shoulders; opening or folding: trailing lower behind them
+			c.position = rig.position - fwd * (0.2 + (1.0 - o) * 1.0) - Vector3(0, (1.0 - o) * 1.5, 0)
+			c.rotation.y = rig.rotation.y      # the span runs across the shoulders
+			c.scale = Vector3(0.25 + 0.75 * o, maxf(o, 0.05), 0.25 + 0.75 * o)
+			c.scale = Vector3(0.25 + 0.75 * o, maxf(o, 0.05), 0.25 + 0.75 * o)
 			c.visible = true
 		else: _drop_chute(key)
 		return [String(s[3]), float(s[1])]
@@ -220,6 +310,11 @@ func _drop_ride(key: int) -> void:
 		(rides[key] as Node3D).queue_free(); rides.erase(key)
 
 
+func _drop_stars(key: int) -> void:
+	if stars.has(key):
+		(stars[key] as Node3D).queue_free(); stars.erase(key)
+
+
 func _drop_chute(key: int) -> void:
 	if chutes.has(key):
 		(chutes[key] as Node3D).queue_free(); chutes.erase(key)
@@ -227,7 +322,7 @@ func _drop_chute(key: int) -> void:
 
 ## Someone left: take away their car / chute.
 func forget(key: int) -> void:
-	_drop_ride(key); _drop_chute(key)
+	_drop_ride(key); _drop_chute(key); _drop_stars(key)
 
 
 ## The bays stand empty while their car or bike is out.

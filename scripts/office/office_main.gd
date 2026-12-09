@@ -35,7 +35,7 @@ extends Node
 
 const CLIPS := ["idle_relaxed", "m_walk", "m_run", "in_wave", "m_sit", "m_sit_talk", "m_type", "in_phone",
 	"in_drinking", "in_clap", "in_dance", "in_laughing", "win_cheer", "in_thinking", "in_stretch", "in_tablet", "in_point",
-	"win_jump", "intro_hard_landing"]
+	"win_jump", "intro_hard_landing", "fall_fly", "fall_forward", "getup"]
 const WALK := 3.6
 const RUN := 6.4
 const RADIUS := 0.35
@@ -141,6 +141,7 @@ var layer: CanvasLayer
 var loading: Label
 var ready_done := false
 var zoom := 1.0
+var close_cam := Vector3.ZERO       # desktop checks: a close-up camera on you
 
 var me := {}                            # {id, u, name, costume}
 var my_rig: Node3D
@@ -238,7 +239,7 @@ func _ready() -> void:
 	_build_collision()
 	world = Node3D.new(); add_child(world)
 	mg = MafiaGame.new(); mg.world = world; mg.font = font; mg.small = small
-	mg.swap = OfficeLook.FURNITURE
+	mg.swap = OfficeLook.FURNITURE; mg.swap_yaw = OfficeLook.FURNITURE_YAW
 	VrmRig.realistic = not OS.get_cmdline_user_args().has("--toon")     # people lit like real people here, not as anime fighters (--toon: the old look, to compare)
 	party = OfficeParty.new(); party.world = world; party.mg = mg; party.font = font
 	desks = OfficeDesks.new(); desks.world = world; desks.mg = mg; desks.small = small; desks.party = party
@@ -324,12 +325,12 @@ func _build_collision() -> void:
 		var fwd := Vector2(sin(rot), cos(rot))   # a chair's front at r=0 is +z
 		var n := int(d.get("seats", 1))
 		if n == 1:
-			seats.append({p = p, face = _seat_face(p, fwd), kind = d.seat, room = room_at(p), game = d.get("game", "")})
+			seats.append({p = p, face = _seat_face(p, fwd), kind = d.seat, room = room_at(p), game = d.get("game", ""), lift = _seat_lift(d)})
 		else:
 			var side := Vector2(fwd.y, -fwd.x)
 			for k in n:
 				var sp := p + side * ((k - (n - 1) / 2.0) * 0.8) + fwd * 0.1
-				seats.append({p = sp, face = fwd, kind = d.seat, room = room_at(sp), game = ""})
+				seats.append({p = sp, face = fwd, kind = d.seat, room = room_at(sp), game = "", lift = _seat_lift(d)})
 	for mr in MEETING:   # meeting room chairs round the table, facing it
 		for k in MafiaSim.SEATS:
 			var a := TAU * k / MafiaSim.SEATS
@@ -525,11 +526,11 @@ func _build_tea_bar() -> void:
 
 
 func _build_meeting_screen(room: String) -> void:
-	# a big screen standing on the meeting room's north wall, tilted back so the camera above can read
-	# it: the BNB wordmark, or who is sharing their screen
+	# a big screen standing upright against the meeting room's north wall (a tilt would push its top
+	# through the wall): the BNB wordmark, or who is sharing their screen
 	var W := 5.4; var H := 3.04
 	var c: Vector2 = MEETING[room]
-	var pivot := Node3D.new(); pivot.position = Vector3(c.x - 4.7, 1.0, c.y - 6.78); pivot.rotation.x = -0.42
+	var pivot := Node3D.new(); pivot.position = Vector3(c.x - 4.7, 0.9, c.y - 6.62)
 	world.add_child(pivot)
 	mg._box(Vector3(W + 0.2, H + 0.2, 0.1), mg._mat(Color(0.05, 0.05, 0.07), 0.3), Vector3(0, H / 2.0, 0), pivot)
 	mg._box(Vector3(W, H, 0.02), mg._mat(INK.lightened(0.05), 0.5, 0.6), Vector3(0, H / 2.0, 0.06), pivot)
@@ -670,6 +671,7 @@ func _custom_character(id: int, look: Dictionary) -> Dictionary:
 	p.outfit_kind = String(look.get("outfit", "casual"))
 	p.accent = rgb.call(look.get("colour", ""), Color(0.4, 0.2, 0.58))
 	p.eyes = []
+	p.body = String(look.get("build", "auto"))      # average / slim / heavy / muscular, or auto (one is picked per person)
 	Models.register(p)
 	C.id = key; C.person = p; C.scale = 0.98 if female else 1.0
 	return C
@@ -773,6 +775,7 @@ func _act_label(act: String) -> String:
 			"arcade": return "playing " + String(GAMES[st.game].name).capitalize()
 	if act.begins_with("drive:"): return "driving" if OfficeRides.is_car(OfficeRides.vehicle_of(act)) else "riding a bike"
 	if act == "jump" or act == "chute": return "parachuting to the parking"
+	if act == "leap" or act == "flop" or act == "getup": return "jumping off the roof (no parachute)"
 	return ""
 
 
@@ -893,6 +896,9 @@ func _do(act: String) -> void:
 	if act.begins_with("st:") and String(stations[int(act.substr(3))].kind) == "jump":
 		my_pos = OfficeFloors.JUMP; my_dir = Vector2(-1, 0)
 		target = Vector2.INF; pending = ""; _set_act("jump"); return
+	if act.begins_with("st:") and String(stations[int(act.substr(3))].kind) == "leap":
+		my_pos = OfficeFloors.LEAP; my_dir = Vector2(-1, 0)
+		target = Vector2.INF; pending = ""; _set_act("leap"); return
 	var p := Vector2.INF; var face := my_dir
 	if act.begins_with("sit:"):
 		var s: Dictionary = seats[int(act.substr(4))]; p = s.p; face = s.face
@@ -932,7 +938,7 @@ func _game_of(act: String) -> String:
 
 
 func _stand_up() -> void:
-	if my_act == "jump" or my_act == "chute": return       # mid-air: nothing to stand up from
+	if OfficeRides.airborne(my_act): return       # mid-air: nothing to stand up from
 	var vi := OfficeRides.vehicle_of(my_act)
 	if vi >= 0:     # park it back in its bay and get out beside where you stopped
 		my_pos = rides.get_out_spot(my_pos, my_dir, OfficeRides.is_car(vi)); rides.speed = 0.0
@@ -959,7 +965,7 @@ func _stand_spot(p: Vector2, face: Vector2) -> Vector2:
 
 func _act_key() -> void:
 	if my_act.begins_with("sit:") or my_act.begins_with("st:") or my_act.begins_with("drive:"): _stand_up(); return
-	if my_act == "jump" or my_act == "chute": return
+	if OfficeRides.airborne(my_act): return
 	var n := _nearby()
 	if n[0] != "": _do(n[0])
 
@@ -980,7 +986,7 @@ func _update_prompt() -> void:
 		can = true
 	elif my_act.begins_with("drive:"):
 		text = "Park and get out  ·  W/S drive, A/D steer"; can = true
-	elif my_act == "jump" or my_act == "chute":
+	elif OfficeRides.airborne(my_act):
 		text = ""
 	elif not my_moving:
 		var n := _nearby()
@@ -1049,7 +1055,7 @@ func _message(d: Dictionary) -> void:
 			linked.clear()
 			for id in d.get("ids", []): linked[int(id)] = true
 		"goto":     # {id} walks up to that person; {x, z} to a spot
-			if my_act == "jump" or my_act == "chute": return
+			if OfficeRides.airborne(my_act): return
 			if my_act != "": _stand_up()
 			var want := Vector2(float(d.get("x", 0.0)), float(d.get("z", 0.0)))
 			if d.has("id") and people.has(int(d.id)): want = people[int(d.id)].pos
@@ -1387,7 +1393,7 @@ func _keys() -> Vector2:
 ## camera chasing it flickered side to side when walking left or right.
 func _move(dt: float) -> void:
 	if my_act.begins_with("drive:"): _drive(dt)
-	elif my_act == "jump" or my_act == "chute": _jump_tick()
+	elif OfficeRides.airborne(my_act): _jump_tick()
 	else: _walk(dt)
 	# an emote plays once (a dance twice), then you're back to standing
 	if my_act.begins_with("e:"):
@@ -1476,6 +1482,21 @@ func _jump_tick() -> void:
 		_set_act("chute")
 	elif my_act == "chute" and my_act_t >= OfficeRides.CHUTE_T:
 		_set_act("")
+	elif my_act == "leap" and my_act_t >= OfficeRides.LEAP_T:
+		my_pos = OfficeRides.FLOP_AT; my_dir = Vector2(0, 1)
+		level = 0; floors.show_level(level); cam.position = Vector3.ZERO
+		fade.color = Color(INK, 1.0)
+		create_tween().tween_property(fade, "color", Color(INK, 0.0), 0.35)
+		_set_act("flop")
+	elif my_act == "flop" and my_act_t >= OfficeRides.FLOP_T:
+		# back on the roof by the pad, getting up
+		my_pos = OfficeFloors.LEAP + Vector2(1.6, 0.0); my_dir = Vector2(1, 0)
+		level = OfficeFloors.level_of(my_pos.x); floors.show_level(level); cam.position = Vector3.ZERO
+		fade.color = Color(INK, 1.0)
+		create_tween().tween_property(fade, "color", Color(INK, 0.0), 0.6)
+		_set_act("getup")
+	elif my_act == "getup" and my_act_t >= OfficeRides.getup_t():
+		_set_act("")
 
 
 ## Which parked vehicles are out (being driven): {index: true}. mine = count yours too.
@@ -1512,15 +1533,20 @@ func _act_clip(act: String, talking: bool, status: String, moving: bool) -> Stri
 	if act.begins_with("e:"): return EMOTES.get(act.substr(2), "idle_relaxed")
 	if moving: return "m_walk"
 	if status == "call": return "in_phone"
-	if status == "focus": return "m_type"
+	if status == "focus": return "in_tablet"      # focusing away from a desk: on the tablet, standing (m_type sits)
 	return "idle_relaxed"
+
+
+## How much higher than a plain chair someone sits on this piece (the realistic sofas have deep cushions).
+func _seat_lift(d: Dictionary) -> float:
+	return float(OfficeLook.SEAT_LIFT.get(String(d.m), 0.0)) if VrmRig.realistic else 0.0
 
 
 func _act_place(act: String) -> Array:
 	# [position, facing] while sitting or standing at something, else []
 	if act.begins_with("sit:"):
 		var s: Dictionary = seats[clampi(int(act.substr(4)), 0, seats.size() - 1)]
-		return [s.p, s.face]
+		return [s.p, s.face, float(s.get("lift", 0.0))]
 	if act.begins_with("st:"):
 		var st: Dictionary = stations[clampi(int(act.substr(3)), 0, stations.size() - 1)]
 		return [st.p, st.face]
@@ -1532,7 +1558,8 @@ func _process(dt: float) -> void:
 	_move(dt)
 	if demo: _demo_tick(dt)
 	_anim_t += dt
-	my_rig.position = V(my_pos)
+	var my_place := _act_place(my_act)
+	my_rig.position = V(my_pos, my_place[2] if my_place.size() > 2 else 0.0)
 	my_rig.rotation.y = lerp_angle(my_rig.rotation.y, atan2(my_dir.x, my_dir.y), clampf(dt * 12.0, 0.0, 1.0))
 	var C: Dictionary = my_rig.get_meta("C")
 	var running := Input.is_physical_key_pressed(KEY_SHIFT) or (target != Vector2.INF and my_pos.distance_to(target) > 8.0)
@@ -1540,7 +1567,8 @@ func _process(dt: float) -> void:
 	var ride := rides.pose(-1, my_act, my_rig, my_dir, my_act_t)      # driving / the parachute jump
 	if String(ride[0]) != "": my_clip = ride[0]
 	var my_up := maxf(float(ride[1]), 0.0)
-	_animate(my_rig, C, my_clip, my_act_t if my_act != "" else _anim_t)
+	_animate(my_rig, C, my_clip, float(ride[2]) if ride.size() > 2 and float(ride[2]) >= 0.0 else (my_act_t if my_act != "" else _anim_t))
+	_hold(my_rig, "" if my_moving else _held_kind(my_act))
 	my_tag.position = V(my_pos, 2.35 * float(C.get("scale", 1.0)) + float(ride[1]) + (0.9 if my_act.begins_with("drive:") else 0.0))
 	my_tag.visible = float(ride[1]) > -3.0
 	party.tick(dt)
@@ -1558,8 +1586,8 @@ func _process(dt: float) -> void:
 		var rig: Node3D = v.rig
 		var place := _act_place(String(v.act))
 		var dir: Vector2 = v.dir
-		if place.size() == 2 and not moving:
-			rig.position = V(place[0]); dir = place[1]
+		if place.size() >= 2 and not moving:
+			rig.position = V(place[0], place[2] if place.size() > 2 else 0.0); dir = place[1]
 		else:
 			rig.position = V(pos)
 		rig.rotation.y = lerp_angle(rig.rotation.y, atan2(dir.x, dir.y), clampf(dt * 10.0, 0.0, 1.0))
@@ -1568,7 +1596,8 @@ func _process(dt: float) -> void:
 		var clip := _act_clip(String(v.act), talking, String(v.status), moving)
 		var their := rides.pose(id, String(v.act), rig, dir, float(v.act_t))
 		if String(their[0]) != "": clip = their[0]
-		_animate(rig, v.C, clip, v.act_t if String(v.act) != "" else v.t)
+		_animate(rig, v.C, clip, float(their[2]) if their.size() > 2 and float(their[2]) >= 0.0 else (v.act_t if String(v.act) != "" else v.t))
+		_hold(rig, "" if moving else _held_kind(String(v.act)))
 		var tag: Label3D = v.tag
 		tag.position = Vector3(rig.position.x, (2.05 if fpp else 2.35) * float(v.C.get("scale", 1.0)) + maxf(float(their[1]), 0.0) + (0.9 if String(v.act).begins_with("drive:") else 0.0), rig.position.z)
 		tag.visible = float(their[1]) > -3.0
@@ -1587,6 +1616,9 @@ func _process(dt: float) -> void:
 	floors.tick(dt, busy)
 	party.plates(stations, busy)
 	rides.show_parked(_driven())
+	if close_cam != Vector3.ZERO:
+		cam.position = my_rig.position + close_cam
+		cam.look_at(my_rig.position + Vector3(0, 1.35, 0)); return
 	if fpp:
 		_fpp_camera(dt, C, my_up); return
 	# the camera follows you smoothly at a fixed angle: it never turns, so walking sideways can't make it swing
@@ -1610,13 +1642,39 @@ func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
 		var turn := (1.0 if Input.is_physical_key_pressed(KEY_LEFT) else 0.0) - (1.0 if Input.is_physical_key_pressed(KEY_RIGHT) else 0.0)
 		look_yaw += turn * 2.2 * dt
 	if driving: look_yaw = lerp_angle(look_yaw, atan2(-my_dir.x, -my_dir.y), clampf(dt * 6.0, 0.0, 1.0))
-	elif not my_moving and not seated and my_act != "jump" and my_act != "chute":
+	elif not my_moving and not seated and not OfficeRides.airborne(my_act):
 		my_dir = _fwd()     # standing: you face where you look, so colleagues see you turn
 	var eye := (1.3 if driving else (1.12 if seated else 1.62)) * float(C.get("scale", 1.0))
 	cam.position = my_rig.position + Vector3(0, eye + up, 0)
 	cam.rotation = Vector3(look_pitch, look_yaw, 0)
 	my_rig.visible = false; my_tag.visible = false; my_ring.visible = false
 	if my_dress != null: my_dress.visible = false
+
+
+## What someone holds in the hand at a station: a cigarette, a vape pen or a cup of tea.
+func _held_kind(act: String) -> String:
+	if not act.begins_with("st:"): return ""
+	var k := String(stations[clampi(int(act.substr(3)), 0, stations.size() - 1)].kind)
+	return k if k in ["smoke", "vape", "tea"] else ""
+
+
+func _hold(rig: VrmRig, kind: String) -> void:
+	var cur: Node3D = rig.get_meta("held") if rig.has_meta("held") else null
+	if cur != null and String(cur.get_meta("kind")) == kind: return
+	if cur != null: cur.queue_free(); rig.remove_meta("held")
+	if kind == "" or not rig.bones.has("leftHand"): return
+	var at := BoneAttachment3D.new()
+	at.bone_name = rig.skel.get_bone_name(rig.bones["leftHand"])     # the hand the drinking clip lifts to the mouth
+	at.set_meta("kind", kind)
+	rig.skel.add_child(at)
+	var prop := OfficeLook.hand_prop(kind)
+	# fit the prop's frame to the bone: in the rest (T) pose the left hand's fingers point to the model's +X
+	# and the back of the hand is up, whatever axes this rig's bone happens to use
+	var inv: Basis = rig.skel.get_bone_global_rest(rig.bones["leftHand"]).basis.orthonormalized().inverse()
+	var fx: Vector3 = inv * Vector3(1, 0, 0); var fy: Vector3 = inv * Vector3(0, 1, 0)
+	prop.basis = Basis(fx, fy, fx.cross(fy))
+	at.add_child(prop)
+	rig.set_meta("held", at)
 
 
 func _animate(rig, C: Dictionary, clip: String, t: float) -> void:
@@ -1672,6 +1730,7 @@ func _start_demo() -> void:
 		if a == "--picker": _open_picker("lift")
 		if a.begins_with("--drive="): _do("st:%d" % _station_of("drive", int(a.substr(8))))    # --drive=n: in parked vehicle n
 		if a == "--jump": _do("st:%d" % _station_of("jump", 0))
+		if a == "--leap": _do("st:%d" % _station_of("leap", 0))
 		if a.begins_with("--press-e="): _press_e_later(float(a.substr(10)))      # --press-e=secs: press E then
 		if a == "--others-ride":     # colleagues seen driving, on a bike and coming down under a parachute
 			for k in [[11, "drive:3", Vector2(-120.0, 2.0), Vector2(1, 0)], [12, "drive:12", Vector2(-114.0, 4.0), Vector2(-1, 0)], [13, "chute", Vector2(-108.0, -1.0), Vector2(0, 1)]]:
@@ -1692,6 +1751,9 @@ func _start_demo() -> void:
 			print("check-seats: %d seats/stations, %d stuck" % [seats.size() + stations.size(), bad]); get_tree().quit()
 		if a.begins_with("--zoom="): zoom = float(a.substr(7))
 		if a == "--fpp": _set_view(true)
+		if a.begins_with("--close="):     # --close=x,y,z: the camera this far from you, looking at your chest (desktop checks)
+			var c := a.substr(8).split(",")
+			close_cam = Vector3(float(c[0]), float(c[1]), float(c[2]))
 		if a.begins_with("--yaw="): look_yaw = deg_to_rad(float(a.substr(6)))
 		if a == "--puffs": floors.always_puff = true
 		if a == "--look":
@@ -1701,6 +1763,33 @@ func _start_demo() -> void:
 			for k in [[11, Vector2(-1.4, 0.2)], [12, Vector2(1.4, 0.2)]]:
 				people[k[0]].pos = my_pos + k[1]; people[k[0]].goal = people[k[0]].pos; people[k[0]].act = ""
 				if args.has("--face-cam"): people[k[0]].dir = Vector2(0, 1)
+		if a == "--lineup":     # eight people in a row facing the camera: the haircuts and body shapes
+			var L := [["male", "hair_short", "slim", "#c68d68", "#17120f"], ["male", "hair_spiky", "heavy", "#a8714e", "#2a1d14"],
+				["male", "hair_curl", "muscular", "#8d5a3b", "#100c0a"], ["male", "hair_long", "", "#e0b394", "#5a3a22"],
+				["female", "hair_braid", "slim", "#d3a07a", "#2a1d14"], ["female", "hair_side", "heavy", "#b57d56", "#17120f"],
+				["female", "hair_ponytail", "muscular", "#e6bc9a", "#6b4423"], ["female", "hair_messy", "", "#c68d68", "#3b2a1c"]]
+			for i in L.size():
+				var id := 40 + i
+				_add_person({id = id, u = "lineup_%d" % i, name = "%s %s" % [L[i][1].substr(5), L[i][2]], x = my_pos.x - 5.25 + i * 1.5, z = my_pos.y + 2.0, status = "working"})
+				_set_avatar(id, {model = L[i][0], skin = L[i][3], hair_style = L[i][1], hair = L[i][4], face = "none", glasses = false, outfit = "casual", colour = "#26b1ce", build = L[i][2] if L[i][2] != "" else "average"})
+				people[id].pos = Vector2(my_pos.x - 5.25 + i * 1.5, my_pos.y + 2.0); people[id].goal = people[id].pos
+				people[id].dir = Vector2(0, 1); people[id].act = ""; people[id].tag.visible = false
+		if a == "--look-male":
+			_set_my_avatar({model = "male", skin = "#a8714e", hair_style = "hair_short", hair = "#17120f", face = "beard", glasses = true, outfit = "casual", colour = "#1f3a93"})
+		if a.begins_with("--act="):     # --act=st:smoke:0 / sit:sofa:0: you, already doing it there (desktop checks)
+			var q := a.substr(6).split(":")
+			var n := int(q[2]) if q.size() > 2 else 0
+			if q[0] == "sit":
+				var si := -1
+				for i in seats.size():
+					if seats[i].kind == q[1]:
+						if n == 0: si = i; break
+						n -= 1
+				if si >= 0: my_pos = seats[si].p; my_dir = seats[si].face; _set_act("sit:%d" % si)
+			elif q[1] in ["drive", "jump", "leap"]: _do("st:%d" % _station_of(q[1], n))
+			else:
+				var sti := _station_of(q[1], n)
+				my_pos = stations[sti].p; my_dir = stations[sti].face; _set_act("st:%d" % sti)
 		if a.begins_with("--goto="):     # --goto=id or --goto=id@x,z (put them somewhere awkward first)
 			var g := a.substr(7).split("@")
 			if g.size() > 1:
@@ -1733,7 +1822,7 @@ func _press_e_later(secs: float) -> void:
 
 func _shot_later(path: String) -> void:
 	await get_tree().create_timer(4.0 if _jump_wait <= 0.0 else _jump_wait).timeout
-	print("prompt: ", _prompt, " at ", my_pos, " closed ", _ceo_closed(), " moving ", my_moving, " target ", target, " act ", my_act)
+	print("prompt: ", _prompt, " at ", my_pos, " closed ", _ceo_closed(), " moving ", my_moving, " target ", target, " act ", my_act, " t ", my_act_t, " level ", level, " fade ", fade.color.a, " cam ", cam.position)
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
 

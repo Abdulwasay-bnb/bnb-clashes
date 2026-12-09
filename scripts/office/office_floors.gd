@@ -26,6 +26,7 @@ const STAIRS_OUT := Vector2(3.4, 17.6)
 const LOBBY_SHIFT := {0: Vector2(16.0, -32.0)}
 ## The rooftop jump: by the railing on the sunset lounge's west edge (a shortcut down to the parking).
 const JUMP := Vector2(210.2, 12.0)
+const LEAP := Vector2(210.2, 8.2)          # the no-parachute jump, just north of the parachute pad
 
 const ROOMS := [
 	# 4th floor: Development and every other department
@@ -267,8 +268,9 @@ static func decor() -> Array:
 		{m = "lampSquareFloor", p = [226.8, 19.2], s = [0.5, 0.5, 1.6]}, {m = "lampSquareFloor", p = [211.0, 19.4], s = [0.5, 0.5, 1.6]},
 		{m = "bench", p = [262.0, 8.0], s = [2.2, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
 		{m = "bench", p = [262.0, 16.0], r = 180, s = [2.2, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
-		{m = "bench", p = [258.0, -6.2], r = 180, s = [2.4, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
-		{m = "bench", p = [265.0, -6.2], r = 180, s = [2.4, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
+		# the smoking area: two sofas facing the ash stands
+		{m = "loungeSofa", p = [258.0, -6.0], r = 180, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2},
+		{m = "loungeSofa", p = [265.0, -6.0], r = 180, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2},
 		{m = "trashcan", p = [269.2, -19.0], s = [0.5, 0.5, 0.8]},
 	]
 	for p in [[255.0, 5.0], [255.0, 19.0], [269.0, 5.0], [269.0, 19.0], [255.0, 12.0], [269.0, 12.0], [258.5, 12.0], [265.5, 12.0]]:
@@ -343,6 +345,8 @@ static func stations() -> Array:
 			box = Rect2(vp.x - 0.95, vp.y - 2.15, 1.9, 4.3) if car else Rect2(vp.x - 0.2, vp.y - 0.95, 0.4, 1.9)})   # get in from any side
 	# the parachute jump off the rooftop's west edge, down to the parking
 	out.append({p = JUMP, face = Vector2(-1, 0), kind = "jump", name = "Parachute down to the parking", solo = true, game = "", hit = JUMP, hit_r = 1.4})
+	# and the one without a parachute: a cartoon flop on the parking, then you're back up here
+	out.append({p = LEAP, face = Vector2(-1, 0), kind = "leap", name = "Jump (no parachute)", solo = true, game = "", hit = LEAP, hit_r = 1.2})
 	return out
 
 
@@ -452,14 +456,36 @@ func _prayer_signs() -> void:
 		var shoes := _label("PLEASE LEAVE YOUR SHOES HERE", 28, Vector3(float(r[2]) - 1.2, 1.0, float(r[3]) - 0.6 if String(room(rid).doors).contains("s") else float(r[1]) + 0.9), Color(1, 1, 1, 0.85), 0.005, 6)
 		shoes.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		light(Vector3((float(r[0]) + float(r[2])) / 2.0, 2.6, cz), 10.0, 0.5, Color(0.8, 1.0, 0.85))
-		# rows of prayer mats facing the qibla (west): a coloured mat with a lighter border each
-		var cols := [Color(0.55, 0.1, 0.14), Color(0.1, 0.38, 0.25), Color(0.12, 0.2, 0.45)]
-		for row in 4:
-			for k in 5:
-				var mp := Vector3(float(r[0]) + 2.4 + row * 2.6, 0.035, float(r[1]) + 1.8 + k * ((float(r[3]) - float(r[1]) - 3.4) / 4.0))
-				mg._box(Vector3(1.25, 0.02, 0.78), mg._mat(Color(0.85, 0.75, 0.5), 0.9), mp)
-				mg._box(Vector3(1.12, 0.025, 0.66), mg._mat(cols[(row + k) % cols.size()], 0.9), mp + Vector3(0, 0.004, 0))
-				mg._box(Vector3(0.22, 0.027, 0.4), mg._mat(Color(0.85, 0.75, 0.5), 0.9), mp + Vector3(-0.42, 0.006, 0))   # the arch end, towards the qibla
+		# prayer mats facing the qibla (west): the imam's mat alone at the front, then rows side by side
+		# behind it (tools/make_prayer_mats.py draws them, the mihrab arch at the qibla end)
+		var x0 := float(r[0]); var x1 := float(r[2]); var z0 := float(r[1]); var z1 := float(r[3])
+		_prayer_mat(Vector3(x0 + 1.4, 0.0, cz), 0)
+		var across := 0.82
+		var n := int((z1 - z0 - 1.2) / across)
+		var row := 0
+		var x := x0 + 3.1
+		while x < x1 - 2.2 and row < 4:
+			for k in n:
+				_prayer_mat(Vector3(x, 0.0, cz + (k - (n - 1) / 2.0) * across), row + k + 1)
+			x += 1.5; row += 1
+
+
+var _mat_cache := {}
+func _prayer_mat(p: Vector3, i: int) -> void:
+	var names := ["red", "green", "blue"]
+	var key: String = names[i % names.size()]
+	if not _mat_cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://assets/textures/prayer/mat_%s.png" % key)
+		m.roughness = 0.95
+		_mat_cache[key] = m
+	mg._box(Vector3(1.22, 0.012, 0.72), mg._mat(Color(0.18, 0.12, 0.08), 1.0), p + Vector3(0, 0.034, 0))   # its thickness (on the carpet, which is a little above 0)
+	var top := MeshInstance3D.new()
+	var pm := PlaneMesh.new(); pm.size = Vector2(1.2, 0.7)     # u runs west -> east: the arch end is towards the qibla
+	top.mesh = pm; top.material_override = _mat_cache[key]
+	top.position = p + Vector3(0, 0.0405, 0)
+	top.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	main.world.add_child(top)
 
 
 func _wash_signs() -> void:
@@ -519,6 +545,10 @@ func _rooftop() -> void:
 	var jump_sign := _label("PARACHUTE JUMP\nPress E · shortcut to the parking", 40, Vector3(JUMP.x + 1.3, 2.3, JUMP.y), Color(1.0, 0.85, 0.4), 0.006, 10)
 	jump_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED; jump_sign.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	mg._box(Vector3(0.06, 2.6, 0.06), mg._mat(Color(0.8, 0.8, 0.82), 0.4), Vector3(JUMP.x - 0.3, 1.3, JUMP.y - 1.6))
+	# the no-parachute pad: red and white stripes, its own sign
+	for k in 5: mg._box(Vector3(0.3, 0.02, 1.8), mg._mat(Color(0.9, 0.25, 0.25), 0.6, 0.3) if k % 2 == 0 else mg._mat(Color(0.95, 0.95, 0.95), 0.6), Vector3(LEAP.x + 0.2 + k * 0.3, 0.02, LEAP.y))
+	var leap_sign := _label("JUMP (NO PARACHUTE)\nPress E · just for fun, you'll be right back", 40, Vector3(LEAP.x + 1.3, 2.3, LEAP.y), Color(1.0, 0.55, 0.5), 0.006, 10)
+	leap_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED; leap_sign.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var sock := MeshInstance3D.new(); var sc := CylinderMesh.new(); sc.top_radius = 0.06; sc.bottom_radius = 0.16; sc.height = 0.8
 	sock.mesh = sc; sock.material_override = mg._mat(Color(1.0, 0.4, 0.15), 0.6, 0.3)
 	sock.position = Vector3(JUMP.x - 0.7, 2.5, JUMP.y - 1.6); sock.rotation.z = PI / 2 - 0.25
@@ -686,80 +716,58 @@ func _palm(base: Vector3) -> void:
 		f.rotation.y = -a + PI / 2; f.rotation.x = 0.45
 
 
-## A car (front towards -z) in one of CAR_STYLES.
+## A car (front towards -z) in one of CAR_STYLES: a model from tools/make_vehicles.py, its body and
+## roof painted per car.
 func _car(p: Vector2, col: Color, flip: bool, parent: Node3D = null, style := "sedan", roof = null) -> void:
 	var root := Node3D.new(); root.position = Vector3(p.x, 0, p.y)
 	if flip: root.rotation.y = PI
 	(parent if parent != null else main.world).add_child(root)
-	var st: Array = CAR_STYLES.get(style, CAR_STYLES.sedan)
-	var L: float = st[0]; var W: float = st[1]; var wr: float = st[2]
-	var cz0: float = st[3]; var cz1: float = st[4]; var ch: float = st[5]
-	var paint := mg._mat(col, 0.22); paint.metallic = 0.45
-	var top_m := paint if roof == null else mg._mat(roof, 0.25)
-	var glass := mg._mat(Color(0.1, 0.13, 0.18), 0.08); glass.metallic = 0.3
-	var black := mg._mat(Color(0.06, 0.06, 0.07), 0.7)
-	var chrome := mg._mat(Color(0.82, 0.83, 0.86), 0.2); chrome.metallic = 0.8
-	var body_y := wr + 0.28
-	# the body, bumpers, a sill
-	mg._box(Vector3(W, 0.5, L - 0.1), paint, Vector3(0, body_y, 0), root)
-	mg._box(Vector3(W - 0.04, 0.16, 0.12), black if style != "mini" else chrome, Vector3(0, body_y - 0.2, -L / 2.0 + 0.02), root)
-	mg._box(Vector3(W - 0.04, 0.16, 0.12), black if style != "mini" else chrome, Vector3(0, body_y - 0.2, L / 2.0 - 0.02), root)
-	mg._box(Vector3(W + 0.02, 0.07, L * 0.55), black, Vector3(0, body_y - 0.22, 0.05), root)
-	# the cabin: a band of glass, pillars, the roof
-	var cy := body_y + 0.25 + ch / 2.0
-	var clen := cz1 - cz0
-	mg._box(Vector3(W - 0.12, ch * 0.82, clen - 0.1), glass, Vector3(0, cy - ch * 0.05, (cz0 + cz1) / 2.0), root)
-	for z in [cz0 + 0.08, (cz0 + cz1) / 2.0, cz1 - 0.08]:
-		mg._box(Vector3(W - 0.1, ch * 0.8, 0.08), top_m, Vector3(0, cy - ch * 0.05, z), root)
-	var rf := mg._box(Vector3(W - 0.16, 0.08, clen - (0.35 if style == "sedan" or style == "ev" else 0.15)), top_m, Vector3(0, cy + ch * 0.4, (cz0 + cz1) / 2.0 + (0.08 if style == "sedan" else 0.0)), root)
-	if style == "ev": rf.scale.y = 1.4
-	# windscreen (leaning back), rear window
-	var ws := mg._box(Vector3(W - 0.2, ch * 0.95, 0.05), glass, Vector3(0, cy, cz0 - 0.05), root)
-	ws.rotation.x = -0.55 if style in ["sedan", "ev"] else -0.3
-	var rw := mg._box(Vector3(W - 0.24, ch * 0.85, 0.05), glass, Vector3(0, cy, cz1 + 0.02), root)
-	rw.rotation.x = 0.6 if style == "sedan" else 0.15
-	# lights, grille, number plates, mirrors
-	var head := mg._mat(Color(1.0, 0.97, 0.88), 0.2, 2.0)
-	var hw := 0.34 if style in ["sedan", "ev"] else 0.26
-	for sx in [-1.0, 1.0]:
-		mg._box(Vector3(hw, 0.12 if style in ["sedan", "ev"] else 0.16, 0.05), head, Vector3(sx * (W / 2.0 - hw / 2.0 - 0.06), body_y + 0.1, -L / 2.0 + 0.04), root)
-		mg._box(Vector3(0.3, 0.13, 0.05), mg._mat(Color(0.85, 0.08, 0.08), 0.3, 1.5), Vector3(sx * (W / 2.0 - 0.2), body_y + 0.12, L / 2.0 - 0.04), root)
-		mg._box(Vector3(0.12, 0.08, 0.16), top_m, Vector3(sx * (W / 2.0 + 0.04), cy - ch * 0.25, cz0 + 0.15), root)
-	mg._box(Vector3(W * (0.42 if style == "mini" else 0.32), 0.12, 0.04), black if style != "mini" else chrome, Vector3(0, body_y + 0.08, -L / 2.0 + 0.03), root)
-	var plate := mg._mat(Color(0.95, 0.95, 0.92), 0.5)
-	mg._box(Vector3(0.42, 0.12, 0.03), plate, Vector3(0, body_y - 0.18, -L / 2.0 - 0.05), root)
-	mg._box(Vector3(0.42, 0.12, 0.03), plate, Vector3(0, body_y + 0.0, L / 2.0 - 0.0), root)
-	# wheels with silver hubcaps / alloys
-	var tyre := mg._mat(Color(0.05, 0.05, 0.05), 0.9)
-	var wz := L / 2.0 - wr - 0.42
-	for w in [Vector3(-W / 2.0 + 0.08, wr, -wz), Vector3(W / 2.0 - 0.08, wr, -wz), Vector3(-W / 2.0 + 0.08, wr, wz), Vector3(W / 2.0 - 0.08, wr, wz)]:
-		var wheel := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = wr; cm.bottom_radius = wr; cm.height = 0.22
-		wheel.mesh = cm; wheel.material_override = tyre; wheel.position = w; wheel.rotation.z = PI / 2
-		root.add_child(wheel)
-		var hub := MeshInstance3D.new(); var hm := CylinderMesh.new(); hm.top_radius = wr * 0.62; hm.bottom_radius = wr * 0.62; hm.height = 0.235
-		hub.mesh = hm; hub.material_override = chrome; hub.position = w; hub.rotation.z = PI / 2
-		root.add_child(hub)
+	var car := _vehicle_model("car_" + (style if CAR_STYLES.has(style) else "sedan"))
+	_repaint(car, {"paint": col, "roof": col if roof == null else roof})
+	root.add_child(car)
 
 
+## A motorbike (front towards -z), its tank and side covers in one of four colours.
 func _bike(p: Vector2, col: int, parent: Node3D = null, riding := false) -> void:
 	var root := Node3D.new(); root.position = Vector3(p.x, 0, p.y)
 	(parent if parent != null else main.world).add_child(root)
-	var cols := [Color(0.8, 0.1, 0.1), Color(0.1, 0.1, 0.12), Color(0.15, 0.3, 0.7), Color(0.85, 0.85, 0.85)]
-	var tyre := mg._mat(Color(0.05, 0.05, 0.05), 0.9)
-	for z in [-0.65, 0.65]:
-		var wheel := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 0.2; tm.outer_radius = 0.32
-		wheel.mesh = tm; wheel.material_override = tyre; wheel.position = Vector3(0, 0.32, z); wheel.rotation.z = PI / 2
-		root.add_child(wheel)
-	mg._box(Vector3(0.22, 0.32, 0.9), mg._mat(cols[col], 0.3), Vector3(0, 0.62, 0.0), root)
-	mg._box(Vector3(0.24, 0.1, 0.6), mg._mat(Color(0.08, 0.08, 0.08), 0.8), Vector3(0, 0.83, 0.2), root)
-	mg._box(Vector3(0.7, 0.05, 0.05), mg._mat(Color(0.6, 0.6, 0.62), 0.3), Vector3(0, 1.0, -0.55), root)
-	mg._box(Vector3(0.05, 0.4, 0.05), mg._mat(Color(0.6, 0.6, 0.62), 0.3), Vector3(0, 0.8, -0.55), root)
-	mg._box(Vector3(0.14, 0.12, 0.04), mg._mat(Color(1.0, 0.95, 0.8), 0.3, 2.0), Vector3(0, 0.85, -0.7), root)
-	if riding:     # someone riding it: a simple figure in a helmet
+	var cols := [Color(0.75, 0.08, 0.08), Color(0.08, 0.08, 0.09), Color(0.12, 0.28, 0.65), Color(0.85, 0.85, 0.86)]
+	var b := _vehicle_model("bike")
+	_repaint(b, {"paint": cols[col % cols.size()]})
+	root.add_child(b)
+	if riding:     # someone riding it on the road: a simple figure in a helmet
 		mg._box(Vector3(0.4, 0.55, 0.3), mg._mat(Color(0.3, 0.35, 0.45), 0.8), Vector3(0, 1.2, 0.15), root)
 		var head := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.15; sm.height = 0.3
 		head.mesh = sm; head.material_override = mg._mat(Color(0.9, 0.85, 0.2), 0.4); head.position = Vector3(0, 1.6, 0.1)
 		root.add_child(head)
+
+
+static var _vehicle_scenes := {}
+static var _paints := {}
+
+
+func _vehicle_model(name: String) -> Node3D:
+	if not _vehicle_scenes.has(name):
+		_vehicle_scenes[name] = load("res://assets/vehicles/%s.glb" % name)
+	return (_vehicle_scenes[name] as PackedScene).instantiate()
+
+
+## Recolour the named materials ("paint", "roof") on every mesh under n; one material per colour.
+func _repaint(n: Node, cols: Dictionary) -> void:
+	if n is MeshInstance3D:
+		var mi := n as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var m := mi.mesh.surface_get_material(i)
+			if m == null or not cols.has(m.resource_name): continue
+			var c: Color = cols[m.resource_name]
+			var key := "%s:%s" % [m.resource_name, c.to_html()]
+			if not _paints.has(key):
+				var pm := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+				pm.albedo_color = c
+				_paints[key] = pm
+			mi.set_surface_override_material(i, _paints[key])
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for c in n.get_children(): _repaint(c, cols)
 
 
 func _rickshaw(root: Node3D) -> void:

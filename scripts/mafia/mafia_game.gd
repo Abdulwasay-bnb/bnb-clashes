@@ -196,6 +196,7 @@ var _tex_cache := {}
 var _model_cache := {}
 ## Kenney model name -> Poly Haven model (assets/polyhaven/<name>/<name>.gltf) drawn instead. Empty in Mafia.
 var swap := {}
+var swap_yaw := {}     # degrees to turn a swapped-in model so its front matches the original's
 
 
 ## Photo-textured material, laid in world space so big floors tile without stretching.
@@ -251,6 +252,8 @@ func _decor(d: Dictionary) -> void:
 		k = Vector3(u, u, u)
 	model.scale = k
 	model.position = -Vector3(box.get_center().x * k.x, box.position.y * k.y, box.get_center().z * k.z)
+	if swap_yaw.has(d.m):    # a real model built facing the other way round
+		model.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(float(swap_yaw[d.m]))), Vector3.ZERO) * model.transform
 
 
 ## Kenney's colours are pale pastels: darken and saturate them a touch so they read under office lights.

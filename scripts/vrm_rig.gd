@@ -12,8 +12,23 @@ static var _file_cache := {}   # path -> PackedByteArray
 ## Realistic bodies for the office (tools/make_human_vrm.py, MakeHuman CC0), used in place of the VRoid bases.
 const REAL_BODY := {"res://characters/_base/base_male.vrm": "res://characters/_base/real_male.vrm",
 	"res://characters/_base/twist_sample.vrm": "res://characters/_base/real_female.vrm"}
+## The realistic bodies carry several MakeHuman haircuts (meshes "Hair_<cut>"): the one shown for each of
+## the character builder's hair styles.
+const REAL_HAIR := {
+	"male": {"hair_short": "short02", "hair_army": "short04", "hair_spiky": "short03", "hair_messy": "short01", "hair_wolf": "short01",
+		"hair_side": "short03", "hair_curl": "afro01", "hair_long": "long01", "hair_silky": "long01", "hair_back_full": "long01",
+		"hair_ponytail": "ponytail01", "hair_bun": "ponytail01", "hair_braid": "ponytail01", "": "short02"},
+	"female": {"hair_short": "short02", "hair_army": "short02", "hair_spiky": "bob02", "hair_messy": "bob01", "hair_wolf": "bob01",
+		"hair_side": "bob02", "hair_curl": "afro01", "hair_long": "long01", "hair_silky": "long01", "hair_back_full": "long01",
+		"hair_ponytail": "ponytail01", "hair_bun": "ponytail01", "hair_braid": "braid01", "": "long01"}}
+## Body shapes on the realistic bodies (blend shapes "body_<shape>"); "" is the base build.
+const REAL_BODIES := ["", "slim", "heavy", "muscular", "", "slim"]
 ## Average colour of the realistic skin texture, so a person's skin tint lands on their own colour.
 const REAL_SKIN := Color(0.8, 0.62, 0.5)
+## Standing-still clips whose source actor bends the knees (drinking, on the phone...): only the upper body
+## follows them, the legs keep the steady standing pose, so nobody looks half crouched into the floor.
+const UPPER_BODY_CLIPS := ["in_drinking", "in_phone", "in_tablet", "in_thinking", "in_point", "in_shrug", "in_clap", "in_wave", "in_laughing"]
+const LEG_BONES := ["hips", "leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"]
 const REAL_SKIP := ["shalwar", "sleeves", "dupatta", "coat", "apron", "hood", "shoulders", "kneepads", "muscles", "langoot", "langoot_band", "fur_arms"]
 
 var proxy: ToonRig
@@ -29,6 +44,10 @@ var mats: Array[ShaderMaterial] = []
 var expressions := {}             # preset -> [[MeshInstance3D, blend index, weight]]
 var face := ""
 var foot_rest := {}               # bone -> rest height
+var real_hair := ""                # realistic bodies: the haircut shown ("" = none, under a hijab)
+var real_body := ""                # realistic bodies: the body shape ("" = the base build)
+var real_extras := {}              # realistic bodies: which of beard / mustache / glasses they wear
+var ground_off := 0.0             # realistic bodies: their shoe soles reach a little below the ankle bones' floor
 var arm_axis := {}                # limb -> rest hinge axis
 var accent := Color.WHITE
 var qb := Basis.IDENTITY          # model -> rig rotation (VRM 0.x models face -Z, so they are turned 180°)
@@ -78,6 +97,7 @@ func build(C: Dictionary) -> void:
 	if realistic and REAL_BODY.has(file) and FileAccess.file_exists(REAL_BODY[file]):
 		# the office: a realistic MakeHuman body with its own hair instead of the anime base and a hair shape
 		file = REAL_BODY[file]
+		ground_off = 0.017
 		tint = tint.duplicate(true)
 		var cut: Array = acc.filter(func(a): return String(a[0]).begins_with("hair_"))
 		# real clothes are coloured instead; the cartoon garment shells don't fit a real body
@@ -86,8 +106,19 @@ func build(C: Dictionary) -> void:
 			var to: String = {"kameez": "Tops", "sleeves": "Tops", "coat": "Tops", "shalwar": "Bottoms"}.get(String(a[0]), "")
 			if to != "":
 				tint[to] = {c = Color.WHITE, sat = 0.0, bright = 0.75, pat = {kind = "solid", a = (a[1] as Color)}}
-		acc = acc.filter(func(a): return not String(a[0]).begins_with("hair_") and not a[0] in REAL_SKIP)
+		# the realistic bodies carry their own beard, moustache and glasses, fitted to the face
+		real_extras = {}
+		for k in ["beard", "mustache", "glasses"]:
+			if acc.any(func(a): return a[0] == k): real_extras[k] = true
+		acc = acc.filter(func(a): return not String(a[0]).begins_with("hair_") and not a[0] in REAL_SKIP and not a[0] in ["beard", "mustache", "glasses"])
 		var covered := acc.any(func(a): return a[0] == "hijab")
+		real_hair = "" if covered else String(REAL_HAIR["female" if file.ends_with("female.vrm") else "male"].get(String(cut[0][0]) if cut.size() > 0 else "", ""))
+		if real_hair == "" and not covered: real_hair = "long01" if file.ends_with("female.vrm") else "short02"
+		var person0: Dictionary = C.get("person", {})
+		real_body = String(person0.get("body", ""))
+		if real_body == "" or real_body == "auto":     # none chosen: one per person, the same every time
+			real_body = REAL_BODIES[absi(hash(String(person0.get("id", C.get("id", ""))))) % REAL_BODIES.size()]
+		elif real_body == "average": real_body = ""
 		if not covered and (cut.size() > 0 or not tint.has("Hair") or tint.Hair is String):
 			var hc: Color = cut[0][1] if cut.size() > 0 else Color(0.09, 0.07, 0.06)
 			tint["Hair"] = {c = hc * 3.0, sat = 0.0, bright = 0.55}
@@ -97,7 +128,9 @@ func build(C: Dictionary) -> void:
 				var c: Color = tint[part]
 				tint[part] = Color(c.r / REAL_SKIN.r, c.g / REAL_SKIN.g, c.b / REAL_SKIN.b)
 	_load(file)
+	if file.begins_with("res://characters/_base/real_"): _real_variety()
 	_restyle(tint)
+	if real_extras.has("glasses"): _real_glasses()
 	_index_skeleton()
 	# their own head shape and resting expression (everyone shares a few base models)
 	var person: Dictionary = C.get("person", {})
@@ -110,6 +143,36 @@ func build(C: Dictionary) -> void:
 	_make_fists()
 	_make_accessories(acc)
 	scale = Vector3.ONE * float(C.scale)
+
+
+## Realistic bodies: show just their haircut and give them their build.
+func _real_variety() -> void:
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var n := String(mi.name)
+		var shown := true
+		if n.begins_with("Hair_"): shown = n == "Hair_" + real_hair
+		elif n in ["Beard", "Mustache", "Glasses"]: shown = real_extras.has(n.to_lower())
+		if not shown:
+			mi.queue_free()
+			continue
+		if real_body != "":
+			var bi: int = (mi as MeshInstance3D).find_blend_shape_by_name("body_" + real_body)
+			if bi >= 0: (mi as MeshInstance3D).set_blend_shape_value(bi, 1.0)
+
+
+## The realistic glasses keep black frames and clear lenses, whatever the outfit's colours.
+func _real_glasses() -> void:
+	for mi in model.find_children("Glasses", "MeshInstance3D", true, false):
+		for si in mi.mesh.get_surface_count():
+			var src = mi.mesh.surface_get_material(si)
+			var lens: bool = src != null and "Lens" in String(src.resource_name)
+			var m := StandardMaterial3D.new()
+			if lens:
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				m.albedo_color = Color(0.85, 0.92, 1.0, 0.12); m.roughness = 0.05; m.metallic_specular = 0.9
+			else:
+				m.albedo_color = Color(0.03, 0.03, 0.035); m.roughness = 0.35
+			mi.set_surface_override_material(si, m)
 
 
 # ---------------------------------------------------------------- loading
@@ -513,7 +576,7 @@ func apply_pose(p: PackedFloat32Array, ground := true) -> void:
 		lift = -low * k
 		if p[Pose.LIFT] > 0.001:
 			lift = maxf(lift, 0.0)
-	model.position.y = lift
+	model.position.y = lift + ground_off
 	if not springs.is_empty():
 		_springs(G, Ls)
 	for b in order:
@@ -1727,13 +1790,20 @@ func _clip_sample() -> Array:
 ## Blend the clip's bone rotations into the desired globals; returns the blended hip position.
 func _blend_clip(want: Dictionary, hip_pos: Vector3) -> Vector3:
 	var s := _clip_sample()
+	var arms_only: bool = clip_name in UPPER_BODY_CLIPS
 	for hn in s[0]:
 		if not bones.has(hn): continue
+		if arms_only and hn in LEG_BONES:
+			if hn != "hips":   # stand straight, feet under the hips
+				var rb: int = bones[hn]
+				var from_l: Quaternion = Quaternion(want[rb].orthonormalized()) if want.has(rb) else rest_g[rb].basis.get_rotation_quaternion()
+				want[rb] = Basis(from_l.slerp(rest_g[rb].basis.get_rotation_quaternion(), clip_w))
+			continue
 		var b: int = bones[hn]
 		var target: Basis = (qi * Basis(s[0][hn]) * qb * rest_g[b].basis).orthonormalized()
 		var from_q: Quaternion = Quaternion(want[b].orthonormalized()) if want.has(b) else rest_g[b].basis.get_rotation_quaternion()
 		want[b] = Basis(from_q.slerp(Quaternion(target), clip_w))
-	if not clip_hip:
+	if not clip_hip or arms_only:
 		return hip_pos
 	var hy: float = rest_g[bones.hips].origin.y
 	var h: Vector3 = s[1]
