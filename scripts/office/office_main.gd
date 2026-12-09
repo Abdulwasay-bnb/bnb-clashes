@@ -1700,6 +1700,7 @@ func _start_demo() -> void:
 			_set_avatar(12, {model = "female", skin = "#d3a07a", hair_style = "hair_long", hair = "#17120f", face = "none", glasses = false, outfit = "hijab", colour = "#2fbf71"})
 			for k in [[11, Vector2(-1.4, 0.2)], [12, Vector2(1.4, 0.2)]]:
 				people[k[0]].pos = my_pos + k[1]; people[k[0]].goal = people[k[0]].pos; people[k[0]].act = ""
+				if args.has("--face-cam"): people[k[0]].dir = Vector2(0, 1)
 		if a.begins_with("--goto="):     # --goto=id or --goto=id@x,z (put them somewhere awkward first)
 			var g := a.substr(7).split("@")
 			if g.size() > 1:

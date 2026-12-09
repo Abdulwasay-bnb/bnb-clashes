@@ -16,3 +16,7 @@
   - "grunts of male death and pain" by **thebardofblasphemy** (OpenGameArt), CC0.
   - "Female Hurt Grunts & Groans" by **AuraVoice / Nocturnal_Vanguard** (OpenGameArt), CC0.
   - "Death/Dying Female Fighter/Warrior Voice Over" by **Jean Myna (@JeanMyna_VA)** (OpenGameArt), CC-BY 3.0 — https://opengameart.org/content/deathdying-female-fighterwarrior-voice-over-vocal-sound-for-character
+
+## Office people (realistic bodies)
+- `characters/_base/real_male.vrm`, `real_female.vrm`: built with `tools/make_human_vrm.py` from MakeHuman system assets
+  (base mesh, skins, hair, eyebrows, eyelashes, eyes, clothes, shoes), CC0, via MPFB 2 for Blender (makehumancommunity.org).

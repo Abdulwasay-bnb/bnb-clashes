@@ -9,6 +9,12 @@ static var _shader_cache := {}
 ## Lit like a real person (the virtual office) instead of the anime cel look with outlines (the games).
 static var realistic := false
 static var _file_cache := {}   # path -> PackedByteArray
+## Realistic bodies for the office (tools/make_human_vrm.py, MakeHuman CC0), used in place of the VRoid bases.
+const REAL_BODY := {"res://characters/_base/base_male.vrm": "res://characters/_base/real_male.vrm",
+	"res://characters/_base/twist_sample.vrm": "res://characters/_base/real_female.vrm"}
+## Average colour of the realistic skin texture, so a person's skin tint lands on their own colour.
+const REAL_SKIN := Color(0.8, 0.62, 0.5)
+const REAL_SKIP := ["shalwar", "sleeves", "dupatta", "coat", "apron", "hood", "shoulders", "kneepads", "muscles", "langoot", "langoot_band", "fur_arms"]
 
 var proxy: ToonRig
 var model: Node3D
@@ -66,8 +72,32 @@ func build(C: Dictionary) -> void:
 	proxy.visible = false
 	add_child(proxy)
 	add_child(head)
-	_load(spec.file)
-	_restyle(spec.get("tint", {}))
+	var file: String = spec.file
+	var tint: Dictionary = spec.get("tint", {})
+	var acc: Array = spec.get("acc", [])
+	if realistic and REAL_BODY.has(file) and FileAccess.file_exists(REAL_BODY[file]):
+		# the office: a realistic MakeHuman body with its own hair instead of the anime base and a hair shape
+		file = REAL_BODY[file]
+		tint = tint.duplicate(true)
+		var cut: Array = acc.filter(func(a): return String(a[0]).begins_with("hair_"))
+		# real clothes are coloured instead; the cartoon garment shells don't fit a real body
+		# their colours go onto the real shirt and trousers
+		for a in acc:
+			var to: String = {"kameez": "Tops", "sleeves": "Tops", "coat": "Tops", "shalwar": "Bottoms"}.get(String(a[0]), "")
+			if to != "":
+				tint[to] = {c = Color.WHITE, sat = 0.0, bright = 0.75, pat = {kind = "solid", a = (a[1] as Color)}}
+		acc = acc.filter(func(a): return not String(a[0]).begins_with("hair_") and not a[0] in REAL_SKIP)
+		var covered := acc.any(func(a): return a[0] == "hijab")
+		if not covered and (cut.size() > 0 or not tint.has("Hair") or tint.Hair is String):
+			var hc: Color = cut[0][1] if cut.size() > 0 else Color(0.09, 0.07, 0.06)
+			tint["Hair"] = {c = hc * 3.0, sat = 0.0, bright = 0.55}
+		for part in ["Body_00_SKIN", "Face_00_SKIN"]:
+			if tint.get(part) is Color:
+				# the body texture already has skin colour: tint by their skin relative to it
+				var c: Color = tint[part]
+				tint[part] = Color(c.r / REAL_SKIN.r, c.g / REAL_SKIN.g, c.b / REAL_SKIN.b)
+	_load(file)
+	_restyle(tint)
 	_index_skeleton()
 	# their own head shape and resting expression (everyone shares a few base models)
 	var person: Dictionary = C.get("person", {})
@@ -78,7 +108,7 @@ func build(C: Dictionary) -> void:
 	base_face = person.get("face", {})
 	set_face("neutral", true)
 	_make_fists()
-	_make_accessories(spec.get("acc", []))
+	_make_accessories(acc)
 	scale = Vector3.ONE * float(C.scale)
 
 
