@@ -19,6 +19,7 @@ uniform float dirt = 0.0;      // clothes: dust from knockdowns (0..1)
 uniform float blood = 0.0;     // clothes: blood stains (0..1)
 // Anime hair: strand streaks, a lifted (blue-black) shadow, and a glossy "angel ring" highlight round the crown.
 uniform float hair_sheen = 0.0;
+uniform float rough = 0.8;      // REALISTIC builds only: surface roughness (skin, hair, cloth)
 uniform vec4 sheen_color : source_color = vec4(0.78, 0.84, 1.0, 1.0);
 varying vec3 v_obj;
 
@@ -120,7 +121,9 @@ void fragment() {
 		vec3 q = v_obj * 30.0;
 		float streak = 0.5 + 0.5 * sin(q.x * 3.1 + q.z * 1.7 + _vn(q.xy * 0.9) * 5.0);
 		c.rgb *= 1.0 - 0.22 * hair_sheen * streak;                       // strands
+		#ifndef REALISTIC
 		c.rgb += vec3(0.055, 0.06, 0.09) * hair_sheen;                  // never a flat black blob
+		#endif
 		vec3 wn = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
 		ring = smoothstep(0.42, 0.58, wn.y) * (1.0 - smoothstep(0.7, 0.86, wn.y));
 		ring *= smoothstep(0.05, 0.45, dot(NORMAL, VIEW)) * (0.55 + 0.45 * streak) * hair_sheen;
@@ -133,14 +136,23 @@ void fragment() {
 	ALPHA = c.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.5;
 	#endif
+	#ifdef REALISTIC
+	// lit like everything else in the scene: no rim light, no anime hair ring
+	ROUGHNESS = rough;
+	SPECULAR = 0.35;
+	EMISSION = c.rgb * emission_strength + vec3(flash);
+	#else
 	float fr = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
 	EMISSION = c.rgb * emission_strength + rim_color.rgb * fr * (rim_amount + hair_sheen * 0.16) + vec3(flash)
 		+ sheen_color.rgb * ring * 0.55;
+	#endif
 }
 
+#ifndef REALISTIC
 void light() {
 	float ndl = dot(NORMAL, LIGHT);
 	float lit = smoothstep(0.0, 0.05, ndl) * 0.75 + smoothstep(0.55, 0.6, ndl) * 0.25;
 	lit *= mix(0.4, 1.0, ATTENUATION);
 	DIFFUSE_LIGHT += ALBEDO * mix(shade.rgb, vec3(1.0), lit) * LIGHT_COLOR * 0.42;
 }
+#endif

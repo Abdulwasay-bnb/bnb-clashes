@@ -194,6 +194,8 @@ const FLOOR_TINT := {"cafe": Color(1.0, 0.93, 0.85), "print": Color(0.85, 0.88, 
 const ROOM_SCALE := {"cafe": 0.35, "print": 0.35, "reception": 0.3, "server": 0.3, "storage": 0.3, "dev": 0.25, "board": 0.25, "hr": 0.4}
 var _tex_cache := {}
 var _model_cache := {}
+## Kenney model name -> Poly Haven model (assets/polyhaven/<name>/<name>.gltf) drawn instead. Empty in Mafia.
+var swap := {}
 
 
 ## Photo-textured material, laid in world space so big floors tile without stretching.
@@ -224,14 +226,16 @@ func _decor(d: Dictionary) -> void:
 		for k in 6:
 			_box(Vector3(sz[0] + 0.03, 0.05, sz[1] * 0.8), _mat([Color(0.2, 1, 0.4), Color(0.2, 0.7, 1)][k % 2], 0.3, 3.0), Vector3(0, 0.3 + k * 0.32, 0), holder)
 		return
-	var ps: PackedScene = _model_cache.get(d.m, null)
+	var real := String(swap.get(d.m, ""))      # a realistic model in its place (the office sets swap)
+	var key := real if real != "" else String(d.m)
+	var ps: PackedScene = _model_cache.get(key, null)
 	if ps == null:
-		ps = load("res://assets/kenney/furniture/%s.glb" % d.m)
+		ps = load("res://assets/polyhaven/%s/%s.gltf" % [real, real]) if real != "" else load("res://assets/kenney/furniture/%s.glb" % d.m)
 		if ps == null: return
-		_model_cache[d.m] = ps
+		_model_cache[key] = ps
 	var model: Node3D = ps.instantiate()
 	holder.add_child(model)
-	_tone(model)
+	if real == "": _tone(model)
 	# measure the model, then stretch it to the footprint and sit it on the floor, centred
 	var box := AABB()
 	var first := true
@@ -242,6 +246,9 @@ func _decor(d: Dictionary) -> void:
 		first = false
 	if first or box.size.x <= 0.0: return
 	var k := Vector3(float(sz[0]) / box.size.x, float(sz[2]) / maxf(box.size.y, 0.01), float(sz[1]) / maxf(box.size.z, 0.01))
+	if real != "":    # keep a real model's proportions: its height, never wider than 1.4x the footprint
+		var u := minf(k.y, minf(k.x, k.z) * 1.4)
+		k = Vector3(u, u, u)
 	model.scale = k
 	model.position = -Vector3(box.get_center().x * k.x, box.position.y * k.y, box.get_center().z * k.z)
 

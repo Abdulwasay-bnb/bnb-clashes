@@ -238,6 +238,8 @@ func _ready() -> void:
 	_build_collision()
 	world = Node3D.new(); add_child(world)
 	mg = MafiaGame.new(); mg.world = world; mg.font = font; mg.small = small
+	mg.swap = OfficeLook.FURNITURE
+	VrmRig.realistic = not OS.get_cmdline_user_args().has("--toon")     # people lit like real people here, not as anime fighters (--toon: the old look, to compare)
 	party = OfficeParty.new(); party.world = world; party.mg = mg; party.font = font
 	desks = OfficeDesks.new(); desks.world = world; desks.mg = mg; desks.small = small; desks.party = party
 	events = OfficeEvents.new(); events.world = world; events.mg = mg; events.font = font
@@ -381,18 +383,7 @@ func _seat_face(p: Vector2, fwd: Vector2) -> Vector2:
 
 
 func _build_world() -> void:
-	var we := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR; env.background_color = INK
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.88, 0.85, 0.95); env.ambient_light_energy = 0.85
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.glow_enabled = true; env.glow_intensity = 0.35
-	we.environment = env; world.add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(-62), deg_to_rad(25), 0); sun.light_energy = 0.75; sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 40
-	world.add_child(sun)
+	OfficeLook.light(world, INK)     # sky ambient, soft sun shadows, AgX (office_look.gd)
 	for l in OfficeFloors.LEVELS:
 		var g: Array = OfficeFloors.GROUND[l]
 		mg._box(Vector3(62, 0.1, 42), mg._tex_mat(g[0], g[1], g[2]), Vector3(float(OfficeFloors.X[l]), -0.05, 0))
@@ -422,10 +413,11 @@ func _build_world() -> void:
 		room_signs[rm.id] = sign
 		if not rm.get("open", false) and not rm.get("wash", false) and not String(rm.id).begins_with("lobby") and not String(rm.id).begins_with("pray"):
 			floors.light(V(c, 3.2), 13.0, 0.8)
-	var wall_m := mg._tex_mat("grey_plaster", Color(0.94, 0.92, 0.98), 0.5)
+	var wall_m := OfficeLook.wall_material()
+	var drawn_walls: Array = []      # for the contact shadows along their foot
 	fpp_shell = Node3D.new(); fpp_shell.visible = fpp; world.add_child(fpp_shell)
 	var top_m := mg._mat(BRAND, 0.5, 0.9)
-	var glow_m := mg._mat(CYAN, 0.3, 2.2)
+	var glow_m := mg._mat(CYAN, 0.3, 1.1)
 	var rail_m := mg._mat(Color(0.55, 0.8, 0.95, 0.3), 0.1)
 	rail_m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var post_m := mg._mat(Color(0.3, 0.3, 0.33), 0.4)
@@ -439,6 +431,7 @@ func _build_world() -> void:
 			mg._box(Vector3(w.size.x + 0.04, 0.07, w.size.y + 0.04), post_m, V(c, 1.03))
 			continue
 		mg._box(Vector3(w.size.x, 1.35, w.size.y), wall_m, V(c, 0.675))
+		drawn_walls.append(w)
 		mg._box(Vector3(w.size.x + 0.02, 0.06, w.size.y + 0.02), top_m, V(c, 1.35))
 		mg._box(Vector3(w.size.x + 0.03, 0.02, w.size.y + 0.03), glow_m, V(c, 1.39))   # a thin cyan light along every wall top
 		# first person only: the rest of the wall up to the ceiling (from above the walls stay low)
@@ -469,6 +462,8 @@ func _build_world() -> void:
 	_build_tea_bar()
 	for mr in MEETING: _build_meeting_screen(mr)
 	floors.build()
+	OfficeLook.wall_shadows(world, drawn_walls)
+	OfficeLook.furniture_shadows(world, [fpp_shell])
 	# the hearing circle round you: people inside it hear you
 	my_ring = MeshInstance3D.new()
 	var tor := TorusMesh.new(); tor.inner_radius = HEAR - 0.06; tor.outer_radius = HEAR; tor.rings = 64; tor.ring_segments = 4

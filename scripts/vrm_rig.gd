@@ -6,6 +6,8 @@ extends Node3D
 
 const OUTLINE := preload("res://shaders/outline.gdshader")
 static var _shader_cache := {}
+## Lit like a real person (the virtual office) instead of the anime cel look with outlines (the games).
+static var realistic := false
 static var _file_cache := {}   # path -> PackedByteArray
 
 var proxy: ToonRig
@@ -236,10 +238,14 @@ static func _v3(a) -> Vector3:
 
 
 func _shader(key: String) -> Shader:
+	if realistic: key = "real_" + key
 	if _shader_cache.has(key):
 		return _shader_cache[key]
 	var modes := "diffuse_toon, specular_disabled"
 	var defs := ""
+	if realistic:
+		modes = "diffuse_lambert_wrap, specular_schlick_ggx"
+		defs += "#define REALISTIC\n"
 	if "nocull" in key: modes += ", cull_disabled"
 	if "blend" in key:
 		modes += ", depth_draw_opaque"
@@ -305,7 +311,9 @@ func _restyle(tint: Dictionary) -> void:
 			if "hair" in lname:
 				m.set_shader_parameter("hair_sheen", 1.0)
 				m.set_shader_parameter("sheen_color", col.lightened(0.6).lerp(Color(0.8, 0.86, 1.0), 0.6))
-			if not blend and not ("eye" in lname or "mouth" in lname or "brow" in lname or "face" in lname and not "skin" in lname):
+			if realistic:
+				m.set_shader_parameter("rough", 0.45 if "hair" in lname else 0.6 if ("skin" in lname or "body" in lname or "face" in lname) else 0.85)
+			elif not blend and not ("eye" in lname or "mouth" in lname or "brow" in lname or "face" in lname and not "skin" in lname):
 				m.next_pass = outline
 			if src.albedo_texture == null and not blend:
 				m.set_shader_parameter("tex", _white())
@@ -1620,8 +1628,10 @@ func _make_accessories(list: Array) -> void:
 			m.set_shader_parameter("shade", col.lightened(0.15).lerp(Color(0.5, 0.48, 0.7), 0.45))
 		if kind in ["visor", "cig_ember", "phone_screen", "vape_tank", "vape_screen", "phone2_screen", "vape2_tank", "vape2_screen", "cig2_ember"]:
 			m.set_shader_parameter("emission_strength", 1.1 if kind == "visor" else 0.6)
-		elif not flat:
+		elif not flat and not realistic:
 			m.next_pass = outline
+		if realistic:
+			m.set_shader_parameter("rough", 0.45 if kind.begins_with("hair_") else 0.8)
 		mats.append(m)
 		for part in _acc_parts(kind):
 			if not bones.has(part[0]): continue
