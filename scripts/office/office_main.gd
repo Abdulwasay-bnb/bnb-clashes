@@ -1695,7 +1695,7 @@ func _process(dt: float) -> void:
 		foot.position = Vector3(rig.position.x, 0.03, rig.position.z)
 		foot.visible = linked.has(id)
 		foot.scale = Vector3.ONE * (1.0 + 0.35 * clampf(talk * 3.0, 0.0, 1.0))
-	# who is smoking or vaping where (the smoke), the road's traffic, the grill fires
+	# who is smoking or vaping where (the smoke), the grill fires
 	var busy := {}
 	for a in [my_act] + people.values().map(func(v): return String(v.act)):
 		if String(a).begins_with("st:"): busy[int(String(a).substr(3))] = true
@@ -1704,6 +1704,7 @@ func _process(dt: float) -> void:
 	rides.show_parked(_driven())
 	# the city round the parking: built as you come near; out there the camera sees much further
 	city.tick(cam, my_rig.position + Vector3(0, 1.0, 0), not fpp and close_cam == Vector3.ZERO)
+	if city.traffic != null: city.traffic.tick(dt, my_pos, level == 0)
 	cam.far = 600.0 if level == 0 else 160.0
 	# outdoors on the ground: the real sky and a light haze that hides where the city stops being drawn
 	env.background_mode = Environment.BG_SKY if level == 0 else Environment.BG_COLOR
