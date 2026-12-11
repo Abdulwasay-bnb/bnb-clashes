@@ -47,6 +47,8 @@ var foot_rest := {}               # bone -> rest height
 var real_hair := ""                # realistic bodies: the haircut shown ("" = none, under a hijab)
 var real_body := ""                # realistic bodies: the body shape ("" = the base build)
 var real_extras := {}              # realistic bodies: which of beard / mustache / glasses they wear
+var real_wear := ""                # realistic bodies: the outfit shown (meshes "Wear_<id>_Tops/Bottoms")
+var real_layers := {}              # realistic bodies: a hijab over it
 var ground_off := 0.0             # realistic bodies: their shoe soles reach a little below the ankle bones' floor
 var arm_axis := {}                # limb -> rest hinge axis
 var accent := Color.WHITE
@@ -100,18 +102,14 @@ func build(C: Dictionary) -> void:
 		ground_off = 0.017
 		tint = tint.duplicate(true)
 		var cut: Array = acc.filter(func(a): return String(a[0]).begins_with("hair_"))
-		# real clothes are coloured instead; the cartoon garment shells don't fit a real body
-		# their colours go onto the real shirt and trousers
-		for a in acc:
-			var to: String = {"kameez": "Tops", "sleeves": "Tops", "coat": "Tops", "shalwar": "Bottoms"}.get(String(a[0]), "")
-			if to != "":
-				tint[to] = {c = Color.WHITE, sat = 0.0, bright = 0.75, pat = {kind = "solid", a = (a[1] as Color)}}
+		_real_outfit(file.ends_with("female.vrm"), tint, acc, String(C.get("person", {}).get("id", C.get("id", ""))))
 		# the realistic bodies carry their own beard, moustache and glasses, fitted to the face
 		real_extras = {}
 		for k in ["beard", "mustache", "glasses"]:
 			if acc.any(func(a): return a[0] == k): real_extras[k] = true
-		acc = acc.filter(func(a): return not String(a[0]).begins_with("hair_") and not a[0] in REAL_SKIP and not a[0] in ["beard", "mustache", "glasses"])
-		var covered := acc.any(func(a): return a[0] == "hijab")
+		acc = acc.filter(func(a): return not String(a[0]).begins_with("hair_") and not a[0] in REAL_SKIP and not a[0] in ["beard", "mustache", "glasses", "kameez"])
+		var covered := real_layers.has("hijab")
+		acc = acc.filter(func(a): return a[0] != "hijab")
 		real_hair = "" if covered else String(REAL_HAIR["female" if file.ends_with("female.vrm") else "male"].get(String(cut[0][0]) if cut.size() > 0 else "", ""))
 		if real_hair == "" and not covered: real_hair = "long01" if file.ends_with("female.vrm") else "short02"
 		var person0: Dictionary = C.get("person", {})
@@ -145,13 +143,53 @@ func build(C: Dictionary) -> void:
 	scale = Vector3.ONE * float(C.scale)
 
 
-## Realistic bodies: show just their haircut and give them their build.
+## Realistic bodies: which of the real outfits they wear (real_wear, real_layers) and its colours, from
+## the cartoon outfit (models.gd _outfit: the tints, and garment accessories like kameez and hijab).
+## The real clothes' textures are grey with an average of 0.75, so a colour c shows as c at bright 1.33.
+func _real_outfit(female: bool, tint: Dictionary, acc: Array, who: String) -> void:
+	var kind := String(tint.get("_outfit", ""))
+	var has := {}
+	for a in acc: has[String(a[0])] = a[1]
+	real_layers = {}
+	if has.has("hijab"):
+		real_layers["hijab"] = true
+		tint["Hijab"] = _real_tint(has.hijab)
+	var pick := hash(who + "wear")
+	if has.has("kameez"): real_wear = "kameez" if female else "kurta"
+	elif kind in ["formal", "ceo"] or (tint.get("Tie") != null and not tint.Tie is String): real_wear = "blouse" if female else "suit"
+	elif has.has("coat"): real_wear = "blouse" if female else "jacket"
+	elif kind in ["smart", "staff", "formal_f"]: real_wear = "blouse" if female else "shirt"
+	elif female: real_wear = "tee" if absi(pick) % 3 != 0 else "blouse"
+	else: real_wear = ["shirt", "tee", "shirt", "jacket"][absi(pick) % 4]
+	for k in ["Tops", "Bottoms"]:
+		if tint.has(k) and not tint[k] is String: tint[k] = _real_tint(tint[k])
+	if has.has("kameez"): tint["Tops"] = _real_tint(has.kameez)
+	if has.has("shalwar") and real_wear in ["kameez", "kurta"]: tint["Bottoms"] = _real_tint(has.shalwar)
+	if has.has("coat") and real_wear == "jacket": tint["Tops"] = _real_tint(has.coat)
+
+
+## A cartoon outfit colour (a Color, or a tint dictionary) as a tint for the real clothes' grey cloth.
+func _real_tint(t) -> Dictionary:
+	if t is Color: return {c = t, sat = 0.0, bright = 1.25}
+	var d: Dictionary = t
+	var pat: Dictionary = d.get("pat", {})
+	if String(pat.get("kind", "")) == "solid": return {c = pat.a, sat = 0.0, bright = 1.25}
+	var out := d.duplicate(true)
+	out.sat = 0.0
+	out.bright = float(d.get("bright", 0.75)) * 0.95
+	return out
+
+
+## Realistic bodies: show just their haircut and outfit, and give them their build.
 func _real_variety() -> void:
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var n := String(mi.name)
 		var shown := true
 		if n.begins_with("Hair_"): shown = n == "Hair_" + real_hair
 		elif n in ["Beard", "Mustache", "Glasses"]: shown = real_extras.has(n.to_lower())
+		elif n.begins_with("Wear_"): shown = n.get_slice("_", 1) == real_wear
+		elif n == "Hijab": shown = real_layers.has("hijab")
+		elif n.begins_with("BodyHide_"): shown = not real_wear in n.trim_prefix("BodyHide_").split("+")
 		if not shown:
 			mi.queue_free()
 			continue

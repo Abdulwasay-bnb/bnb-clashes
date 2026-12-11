@@ -1763,6 +1763,7 @@ func _start_demo() -> void:
 			for k in [[11, Vector2(-1.4, 0.2)], [12, Vector2(1.4, 0.2)]]:
 				people[k[0]].pos = my_pos + k[1]; people[k[0]].goal = people[k[0]].pos; people[k[0]].act = ""
 				if args.has("--face-cam"): people[k[0]].dir = Vector2(0, 1)
+		var OUTFITS_TEST := ["formal", "kurta", "casual", "smart", "hijab", "pakistani", "formal_f", "casual"]
 		if a == "--lineup":     # eight people in a row facing the camera: the haircuts and body shapes
 			var L := [["male", "hair_short", "slim", "#c68d68", "#17120f"], ["male", "hair_spiky", "heavy", "#a8714e", "#2a1d14"],
 				["male", "hair_curl", "muscular", "#8d5a3b", "#100c0a"], ["male", "hair_long", "", "#e0b394", "#5a3a22"],
@@ -1771,7 +1772,7 @@ func _start_demo() -> void:
 			for i in L.size():
 				var id := 40 + i
 				_add_person({id = id, u = "lineup_%d" % i, name = "%s %s" % [L[i][1].substr(5), L[i][2]], x = my_pos.x - 5.25 + i * 1.5, z = my_pos.y + 2.0, status = "working"})
-				_set_avatar(id, {model = L[i][0], skin = L[i][3], hair_style = L[i][1], hair = L[i][4], face = "none", glasses = false, outfit = "casual", colour = "#26b1ce", build = L[i][2] if L[i][2] != "" else "average"})
+				_set_avatar(id, {model = L[i][0], skin = L[i][3], hair_style = L[i][1], hair = L[i][4], face = "none", glasses = false, outfit = OUTFITS_TEST[i % OUTFITS_TEST.size()] if args.has("--outfits") else "casual", colour = ["#26b1ce", "#8a2b3a", "#e8e2d0", "#2f5d8a", "#7a5a9a", "#c9a35a", "#3c6e47", "#222831"][i], build = L[i][2] if L[i][2] != "" else "average"})
 				people[id].pos = Vector2(my_pos.x - 5.25 + i * 1.5, my_pos.y + 2.0); people[id].goal = people[id].pos
 				people[id].dir = Vector2(0, 1); people[id].act = ""; people[id].tag.visible = false
 		if a == "--look-male":
