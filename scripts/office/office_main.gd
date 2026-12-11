@@ -107,7 +107,7 @@ const OFFICE_DECOR := [
 	{m = "loungeSofa", p = [-1.6, 19.5], r = 180, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2},
 	{m = "loungeChair", p = [2.0, 19.5], r = 180, s = [1.1, 0.9, 0.9], block = true, seat = "sofa"},
 	{m = "pottedPlant", p = [-7.4, 12.6], s = [0.7, 0.7, 1.6]}, {m = "pottedPlant", p = [7.4, 12.6], s = [0.7, 0.7, 1.6]},
-	{m = "bookcaseOpen", p = [-7.5, 16.1], r = 90, s = [2.6, 0.6, 1.2], block = true},   # the trophy cabinet (OfficeEvents)
+	{m = "trophyCabinet", p = [-7.52, 16.1], r = 90, s = [2.6, 0.56, 2.0], block = true, draw = false},   # the trophy cabinet (drawn by OfficeEvents)
 	# game room: three tables, a sofa, the arcade machines are drawn separately
 	{m = "tableCoffeeSquare", p = [18.0, -1.2], s = [1.5, 1.5, 0.7], block = true, game = "carrom"},
 	{m = "table", p = [18.0, 3.8], s = [1.6, 1.6, 0.75], block = true, game = "ludo"},
@@ -125,7 +125,10 @@ const OFFICE_DECOR := [
 	{m = "chair", p = [23.0, -0.2], r = 0, s = [0.5, 0.5, 0.95], seat = "game", game = "cards"},
 	{m = "chair", p = [23.0, 2.6], r = 180, s = [0.5, 0.5, 0.95], seat = "game", game = "cards"},
 	{m = "pottedPlant", p = [15.0, -3.3], s = [0.7, 0.7, 1.6]},
+	{m = "foosball", p = [22.8, 4.55], s = [1.3, 0.76, 0.9], block = true, draw = false},     # drawn by _foosball()
 ]
+## The foosball table in the game room (its two players stand on the long sides, z -/+).
+const FOOSBALL := Vector2(22.8, 4.55)
 ## Arcade machines along the game room's east wall: one player stands at each.
 const ARCADES := [["cricket", -2.6], ["race", -1.0], ["dash", 0.6], ["tumble", 2.2], ["blast", 3.8], ["mafia", 5.3]]
 var decor: Array = []                   # OFFICE_DECOR plus everyone's desks (office_desks.gd)
@@ -341,6 +344,8 @@ func _build_collision() -> void:
 	stations.append({p = Vector2(-4.5, -5.6), face = Vector2(0, 1), kind = "present", name = "Present", solo = true, game = ""})
 	for a in ARCADES:
 		stations.append({p = Vector2(28.1, float(a[1])), face = Vector2(1, 0), kind = "arcade", name = "Play " + String(GAMES[a[0]].name).capitalize(), solo = true, game = a[0]})
+	for side in [-1.0, 1.0]:     # foosball: one player on each long side
+		stations.append({p = FOOSBALL + Vector2(0, side * 0.78), face = Vector2(0, -side), kind = "foosball", name = "Play foosball", solo = true, game = ""})
 	stations.append_array(OfficeFloors.stations())
 	# on a birthday / anniversary: the cake on the cafeteria and pantry tables (party = only on party days)
 	for cx in [-24.0, 96.0]:
@@ -446,6 +451,7 @@ func _build_world() -> void:
 		var cl := mg._box(Vector3(62, 0.06, 42), ceil_m, Vector3(float(OfficeFloors.X[l]), FPP_CEIL + 0.03, 0), fpp_shell)
 		cl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for d in decor:
+		if not d.get("draw", true): continue     # drawn by its own code (the trophy cabinet, the rooftop lounge)
 		var o := _oriented(d)
 		if String(o.m).begins_with("rug") and not o.has("y"):   # floors top out at 0.02: a rug lying there flickers
 			o = o.duplicate(); o.y = 0.04
@@ -511,6 +517,54 @@ func _build_brand() -> void:
 	world.add_child(w)
 	_sprite("res://assets/brand/bnb_wordmark_light.png", 7.0, Vector3(0, 0.06, 9.6), true, 0.55)
 	_sprite("res://assets/brand/bnb_mark_trim.png", 1.6, Vector3(0, 0.06, -9.6), true, 0.5)
+
+
+## A foosball table: a wooden cabinet on four legs, a green pitch with white lines and goals at the
+## ends, eight chrome rods across with red and blue players, rubber handles out of both sides.
+func _foosball() -> void:
+	var n := Node3D.new(); n.position = V(FOOSBALL, 0.0)
+	world.add_child(n)
+	var L := 1.2; var W := 0.68; var top := 0.9
+	var wood := mg._tex_mat("laminate_floor_02", Color(0.36, 0.2, 0.12), 0.5)
+	var dark := mg._mat(Color(0.08, 0.07, 0.07), 0.5)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			mg._box(Vector3(0.08, 0.62, 0.08), wood, Vector3(sx * (L / 2.0 - 0.06), 0.31, sz * (W / 2.0 - 0.06)), n)
+	mg._box(Vector3(L, 0.05, W), dark, Vector3(0, 0.66, 0), n)                    # the box's floor under the pitch
+	mg._box(Vector3(L - 0.1, 0.01, W - 0.1), mg._mat(Color(0.16, 0.48, 0.22), 0.9), Vector3(0, 0.69, 0), n)    # the pitch
+	var line := mg._mat(Color(0.95, 0.95, 0.95), 0.8)
+	mg._box(Vector3(0.012, 0.012, W - 0.1), line, Vector3(0, 0.696, 0), n)        # halfway line
+	for sx in [-1.0, 1.0]:
+		mg._box(Vector3(0.05, 0.26, W), wood, Vector3(sx * (L / 2.0 - 0.025), 0.82, 0), n)        # the ends, with the goals
+		mg._box(Vector3(0.052, 0.1, 0.22), dark, Vector3(sx * (L / 2.0 - 0.025), 0.75, 0), n)
+	for sz in [-1.0, 1.0]:
+		mg._box(Vector3(L, 0.26, 0.05), wood, Vector3(0, 0.82, sz * (W / 2.0 - 0.025)), n)        # the long sides
+	var chrome := mg._mat(Color(0.82, 0.83, 0.86), 0.15)
+	chrome.metallic = 0.9
+	var red := mg._mat(Color(0.8, 0.12, 0.12), 0.5); var blue := mg._mat(Color(0.12, 0.3, 0.78), 0.5)
+	# rods from one end to the other: goalie, defence, midfield, attack for each side, alternating
+	var men := [1, 2, 5, 3, 3, 5, 2, 1]
+	for i in 8:
+		var x := -L / 2.0 + 0.1 + i * (L - 0.2) / 7.0
+		var rod := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.008; cm.bottom_radius = 0.008; cm.height = W + 0.5
+		rod.mesh = cm; rod.material_override = chrome; rod.rotation.x = PI / 2.0; rod.position = Vector3(x, top - 0.04, 0)
+		n.add_child(rod)
+		var team: Material = red if i in [0, 1, 3, 5] else blue
+		var handle_side := -1.0 if team == red else 1.0     # each team's handles stick out of its own player's side
+		mg._box(Vector3(0.035, 0.035, 0.12), dark, Vector3(x, top - 0.04, handle_side * (W / 2.0 + 0.25)), n)
+		var k: int = men[i]
+		for j in k:
+			var z := (j - (k - 1) / 2.0) * (W - 0.12) / maxf(k, 2.0) if k > 1 else 0.0
+			mg._box(Vector3(0.03, 0.16, 0.045), team, Vector3(x, top - 0.1, z), n)          # body
+			mg._box(Vector3(0.035, 0.035, 0.035), mg._mat(Color(0.95, 0.85, 0.7), 0.6), Vector3(x, top + 0.0, z), n)   # head
+	var ball := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.017; sm.height = 0.034
+	ball.mesh = sm; ball.material_override = mg._mat(Color(0.97, 0.97, 0.95), 0.4); ball.position = Vector3(0.08, 0.715, 0.05)
+	n.add_child(ball)
+	var lab := Label3D.new()
+	lab.text = "FOOSBALL"; lab.font = font; lab.font_size = 52; lab.modulate = Color(0.55, 0.85, 1.0)
+	lab.outline_size = 12; lab.outline_modulate = Color(0, 0, 0, 0.8); lab.pixel_size = 0.006
+	lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED; lab.position = Vector3(0, 1.9, 0)
+	n.add_child(lab)
 
 
 func _build_tea_bar() -> void:
@@ -584,6 +638,7 @@ func _build_game_room() -> void:
 		lab.outline_size = 12; lab.outline_modulate = Color(0, 0, 0, 0.8); lab.pixel_size = 0.006
 		lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED; lab.position = V(p, 1.9)
 		world.add_child(lab)
+	_foosball()
 	for a in ARCADES:
 		var z: float = a[1]
 		var info: Dictionary = GAMES[a[0]]
@@ -1529,7 +1584,7 @@ func _act_clip(act: String, talking: bool, status: String, moving: bool) -> Stri
 			"smoke", "vape": return "in_drinking"      # hand to mouth (office_floors.gd puffs the smoke)
 			"grill": return "in_tablet"
 			"present": return "in_point" if talking else "in_thinking"
-			"arcade": return "in_tablet"
+			"arcade", "foosball": return "in_tablet"
 	if act.begins_with("e:"): return EMOTES.get(act.substr(2), "idle_relaxed")
 	if moving: return "m_walk"
 	if status == "call": return "in_phone"

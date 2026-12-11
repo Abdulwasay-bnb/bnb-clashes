@@ -45,7 +45,8 @@ static func decor() -> Array:
 	for row in ROWS:
 		var dz: float = row[1]; var cz: float = row[2]
 		for x in row[3]:
-			out.append({m = "desk", p = [x, dz], s = row[4], block = true})
+			# the desk turns with its chair: the drawers are on the side you sit (the model has them at +z)
+			out.append({m = "desk", p = [x, dz], r = 0 if cz > dz else 180, s = row[4], block = true})
 			out.append({m = "computerScreen" if k % 3 != 2 else "laptop", p = [x, dz + 0.1 * signf(dz - cz)],
 				s = [0.8, 0.2, 0.6] if k % 3 != 2 else [0.6, 0.45, 0.35], y = 0.76})
 			out.append({m = "chairDesk", p = [x, cz], r = 0 if cz > dz else 180, s = [0.8, 0.8, 1.0], seat = "desk"})

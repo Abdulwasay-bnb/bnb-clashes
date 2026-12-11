@@ -161,7 +161,7 @@ static func decor() -> Array:
 		{m = "tableCoffeeGlass", p = [-24.0, 17.2], s = [1.4, 0.8, 0.4], block = true},
 		{m = "loungeChairRelax", p = [-26.6, 16.2], r = 90, s = [1.0, 1.1, 0.9], block = true, seat = "sofa"},
 		{m = "loungeChairRelax", p = [-21.4, 16.2], r = 270, s = [1.0, 1.1, 0.9], block = true, seat = "sofa"},
-		{m = "loungeSofa", p = [-15.0, 15.0], r = 270, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2},
+		{m = "loungeSofa", p = [-15.0, 11.85], r = 270, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2},   # by the east wall, clear of its door
 		{m = "rugRound", p = [-24.0, 16.8], s = [4.2, 4.2, 0.02]},
 		{m = "lampRoundFloor", p = [-28.6, 19.2], s = [0.5, 0.5, 1.7]}, {m = "lampRoundFloor", p = [-19.4, 19.2], s = [0.5, 0.5, 1.7]},
 		{m = "pottedPlant", p = [-29.2, 10.8], s = [0.7, 0.7, 1.6]}, {m = "plantSmall2", p = [-15.0, 19.3], s = [0.5, 0.5, 0.7]},
@@ -224,7 +224,7 @@ static func decor() -> Array:
 		{m = "pottedPlant", p = [105.2, 19.2], s = [0.7, 0.7, 1.6]},
 		{m = "bookcaseOpen", p = [149.4, -11.0], r = 270, s = [1.6, 0.6, 1.8], block = true},
 		{m = "pottedPlant", p = [135.0, -19.2], s = [0.7, 0.7, 1.6]},
-		{m = "desk", p = [120.0, -16.6], s = [3.0, 1.3, 0.78], block = true},
+		{m = "desk", p = [120.0, -16.6], r = 180, s = [3.0, 1.3, 0.78], block = true},     # drawers on the chair side
 		{m = "computerScreen", p = [119.4, -16.75], s = [0.9, 0.2, 0.62], y = 0.78}, {m = "laptop", p = [120.8, -16.5], s = [0.6, 0.45, 0.35], y = 0.78},
 		{m = "chairDesk", p = [120.0, -17.9], s = [0.9, 0.9, 1.15], seat = "desk"},
 		{m = "chair", p = [119.2, -15.2], r = 180, s = [0.55, 0.55, 0.95], seat = "visit"}, {m = "chair", p = [120.8, -15.2], r = 180, s = [0.55, 0.55, 0.95], seat = "visit"},
@@ -259,9 +259,9 @@ static func decor() -> Array:
 	out += [
 		{m = "kitchenFridgeSmall", p = [231.0, -19.3], s = [0.8, 0.7, 0.9], block = true},
 		{m = "pottedPlant", p = [211.0, -3.0], s = [0.9, 0.9, 1.8]}, {m = "pottedPlant", p = [235.0, -3.0], s = [0.9, 0.9, 1.8]},
-		{m = "loungeSofaLong", p = [219.0, 19.0], r = 180, s = [4.0, 1.0, 0.9], block = true, seat = "sofa", seats = 4},
-		{m = "loungeSofaCorner", p = [211.2, 15.0], r = 90, s = [2.4, 2.4, 0.9], block = true, seat = "sofa", seats = 2},
-		{m = "tableCoffeeGlassSquare", p = [219.0, 15.6], s = [2.0, 1.2, 0.4], block = true},
+		{m = "loungeSofaLong", p = [219.0, 19.0], r = 180, s = [4.0, 1.0, 0.9], block = true, seat = "sofa", seats = 4, draw = false},   # outdoor sofas: _lounge_set()
+		{m = "loungeSofaCorner", p = [211.2, 15.0], r = 90, s = [2.4, 2.4, 0.9], block = true, seat = "sofa", seats = 2, draw = false},
+		{m = "tableCoffeeSquare", p = [219.0, 15.6], s = [2.0, 1.2, 0.4], block = true, draw = false},
 		{m = "loungeChairRelax", p = [223.6, 13.6], r = 270, s = [1.0, 1.1, 0.9], block = true, seat = "sofa"},
 		{m = "loungeChairRelax", p = [214.6, 11.0], r = 0, s = [1.0, 1.1, 0.9], block = true, seat = "sofa"},
 		{m = "rugRectangle", p = [218.0, 15.4], s = [8.0, 6.0, 0.02]},
@@ -269,8 +269,8 @@ static func decor() -> Array:
 		{m = "bench", p = [262.0, 8.0], s = [2.2, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
 		{m = "bench", p = [262.0, 16.0], r = 180, s = [2.2, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
 		# the smoking area: two sofas facing the ash stands
-		{m = "loungeSofa", p = [258.0, -6.0], r = 180, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2},
-		{m = "loungeSofa", p = [265.0, -6.0], r = 180, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2},
+		{m = "loungeSofa", p = [258.0, -6.0], r = 180, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2, draw = false},
+		{m = "loungeSofa", p = [265.0, -6.0], r = 180, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2, draw = false},
 		{m = "trashcan", p = [269.2, -19.0], s = [0.5, 0.5, 0.8]},
 	]
 	for p in [[255.0, 5.0], [255.0, 19.0], [269.0, 5.0], [269.0, 19.0], [255.0, 12.0], [269.0, 12.0], [258.5, 12.0], [265.5, 12.0]]:
@@ -582,6 +582,7 @@ func _rooftop() -> void:
 		tank.mesh = cm; tank.material_override = mg._mat(Color(0.15, 0.15, 0.17), 0.6); tank.position = Vector3(ox + 11.0, 1.1, 14.0 + k * 3.0)
 		main.world.add_child(tank)
 		mg._box(Vector3(1.8, 0.2, 1.8), mg._mat(Color(0.5, 0.5, 0.5), 0.8), Vector3(ox + 11.0, 0.1, 14.0 + k * 3.0))
+	_lounge_set()
 	# the smoking area: ashtray stands by each spot, a sign
 	for x in [256.6, 259.4, 264.6, 267.4]:
 		_ashtray(Vector2(x + 0.7, -17.5))
@@ -602,13 +603,77 @@ func _string_lights(a: Vector3, b: Vector3) -> void:
 		main.world.add_child(bulb)
 
 
+## An outdoor ash bin: a brushed steel cylinder with a sand tray on top.
 func _ashtray(p: Vector2) -> void:
-	var m := mg._mat(Color(0.3, 0.3, 0.32), 0.3)
-	m.metallic = 0.7
-	mg._box(Vector3(0.06, 0.9, 0.06), m, Vector3(p.x, 0.45, p.y))
-	var dish := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.18; cm.bottom_radius = 0.14; cm.height = 0.08
-	dish.mesh = cm; dish.material_override = m; dish.position = Vector3(p.x, 0.92, p.y)
-	main.world.add_child(dish)
+	var steel := mg._mat(Color(0.55, 0.56, 0.58), 0.35)
+	steel.metallic = 0.8
+	var body := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.17; cm.bottom_radius = 0.17; cm.height = 0.82
+	cm.radial_segments = 20
+	body.mesh = cm; body.material_override = steel; body.position = Vector3(p.x, 0.41, p.y)
+	main.world.add_child(body)
+	var rim := MeshInstance3D.new(); var rm := CylinderMesh.new(); rm.top_radius = 0.19; rm.bottom_radius = 0.18; rm.height = 0.05
+	rm.radial_segments = 20
+	rim.mesh = rm; rim.material_override = steel; rim.position = Vector3(p.x, 0.845, p.y)
+	main.world.add_child(rim)
+	var sand := MeshInstance3D.new(); var sm := CylinderMesh.new(); sm.top_radius = 0.16; sm.bottom_radius = 0.16; sm.height = 0.02
+	sand.mesh = sm; sand.material_override = mg._mat(Color(0.78, 0.72, 0.6), 1.0); sand.position = Vector3(p.x, 0.865, p.y)
+	main.world.add_child(sand)
+
+
+## The rooftop's outdoor furniture in place of indoor sofas: teak frames with thick cream cushions
+## (the sunset lounge's long sofa and corner sofa, its coffee table, the smoking area's two sofas).
+func _lounge_set() -> void:
+	_teak_sofa(Vector2(219.0, 19.0), PI, 4.0, true)
+	_teak_sofa(Vector2(211.2, 15.0), PI / 2.0, 2.4, true)       # along the west railing, facing the table
+	_teak_table(Vector2(219.0, 15.6), Vector2(2.0, 1.2))
+	for x in [258.0, 265.0]: _teak_sofa(Vector2(x, -6.0), PI, 2.4, true)
+
+
+var _teak: Material
+var _cushion: Material
+func _teak_mats() -> void:
+	if _teak != null: return
+	_teak = mg._tex_mat("laminate_floor_02", Color(0.72, 0.5, 0.32), 0.5)
+	_cushion = mg._mat(Color(0.86, 0.82, 0.74), 0.95)
+
+
+## A sofa `length` long at c, its seat facing yaw (0 = +z); arms at both ends unless open_left/right.
+func _teak_sofa(c: Vector2, yaw: float, length: float, arms := true, open_end := false) -> void:
+	_teak_mats()
+	var n := Node3D.new(); n.position = Vector3(c.x, 0, c.y); n.rotation.y = yaw
+	main.world.add_child(n)
+	var D := 0.9
+	mg._box(Vector3(length, 0.1, D), _teak, Vector3(0, 0.28, 0), n)                       # the seat frame
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			mg._box(Vector3(0.07, 0.24, 0.07), _teak, Vector3(sx * (length / 2.0 - 0.08), 0.12, sz * (D / 2.0 - 0.08)), n)   # legs
+	mg._box(Vector3(length, 0.5, 0.08), _teak, Vector3(0, 0.55, -D / 2.0 + 0.04), n)       # the back
+	var k := maxi(1, int(round(length / 0.8)))
+	var w := (length - (0.24 if arms else 0.0)) / k
+	for i in k:     # seat cushions and back cushions, a little gap between each
+		var x := -length / 2.0 + (0.12 if arms else 0.0) + w * (i + 0.5)
+		mg._box(Vector3(w - 0.03, 0.15, D - 0.16), _cushion, Vector3(x, 0.405, 0.04), n)
+		var back := mg._box(Vector3(w - 0.03, 0.42, 0.14), _cushion, Vector3(x, 0.68, -D / 2.0 + 0.16), n)
+		back.rotation.x = -0.18
+	if arms:
+		for sx in [-1.0, 1.0]:
+			if open_end and sx < 0.0: continue
+			mg._box(Vector3(0.1, 0.36, D), _teak, Vector3(sx * (length / 2.0 - 0.05), 0.5, 0), n)
+
+
+func _teak_table(c: Vector2, size: Vector2) -> void:
+	_teak_mats()
+	var n := Node3D.new(); n.position = Vector3(c.x, 0, c.y)
+	main.world.add_child(n)
+	for i in 7:     # slats
+		mg._box(Vector3(size.x, 0.035, size.y / 7.0 - 0.02), _teak, Vector3(0, 0.38, -size.y / 2.0 + size.y / 7.0 * (i + 0.5)), n)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			mg._box(Vector3(0.07, 0.36, 0.07), _teak, Vector3(sx * (size.x / 2.0 - 0.08), 0.18, sz * (size.y / 2.0 - 0.08)), n)
+	mg._box(Vector3(size.x - 0.2, 0.025, size.y - 0.2), _teak, Vector3(0, 0.12, 0), n)    # the low shelf
+	var pot := MeshInstance3D.new(); var pm := CylinderMesh.new(); pm.top_radius = 0.12; pm.bottom_radius = 0.09; pm.height = 0.16
+	pot.mesh = pm; pot.material_override = mg._mat(Color(0.85, 0.83, 0.8), 0.6); pot.position = Vector3(0.4, 0.48, 0)
+	n.add_child(pot)
 
 
 # ---------------------------------------------------------------- parking
