@@ -17,9 +17,6 @@ const LEVELS := [0, 3, 4, 5]                     # in building order: parking, 3
 ## office (OfficeCity: ~1.5 km of DHA Rahbar's roads in every direction), clear of the other levels.
 const PX := -3200.0
 const X := {0: PX, 3: 120.0, 4: 0.0, 5: 240.0}
-## Traffic on Main Boulevard (left-hand traffic): the near carriageway goes +x, the far one -x.
-const TRAFFIC_LANES := [18.6, 33.6]
-const TRAFFIC_RUN := 220.0
 const NAMES := {0: "Parking", 3: "3rd floor", 4: "4th floor", 5: "Rooftop"}
 const SHORT := {0: "P", 3: "3", 4: "4", 5: "R"}
 const OPEN := [0, 5]                             # outdoors: a railing round the edge, rooms without walls
@@ -130,7 +127,6 @@ var font: Font
 var lights := {}               # level -> [lights]; only your level's are on (the web renderer draws a limited number)
 var puffs := {}                # station index -> CPUParticles3D (smoke from whoever is smoking or vaping there)
 var parked: Array = []         # the parked cars and bikes (vehicles() order), hidden while someone drives one
-var traffic: Array = []        # [{node, speed, lane}] on the road past the parking
 var flames: Array = []         # [{light, base}] grill fires
 var _t := 0.0
 var always_puff := false       # desktop demo: keep the smoke coming (for pictures)
@@ -870,20 +866,7 @@ func _parking() -> void:
 	for x in [PX - 6.0, PX - 4.0, PX + 2.0]: _ashtray(Vector2(x, -7.0))
 	var ps := _label("SMOKING CORNER", 40, Vector3(PX - 2.0, 2.0, -6.4), Color(0.95, 0.9, 0.8), 0.007, 10)
 	ps.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	# traffic going by
-	for k in 8:
-		var kind: String = ["car", "bike", "car", "rickshaw", "car", "bike", "car", "car"][k]
-		var lane: float = TRAFFIC_LANES[k % 2]
-		var n := Node3D.new(); main.world.add_child(n)
-		if kind == "car":
-			var tc: Array = PARKED_CARS[(k * 3 + 1) % PARKED_CARS.size()]
-			_car(Vector2.ZERO, tc[1], false, n, tc[0], tc[2])
-		elif kind == "bike": _bike(Vector2.ZERO, k % 4, n, true)
-		else: _rickshaw(n)
-		var east := k % 2 == 0
-		n.rotation.y = -PI / 2 if east else PI / 2
-		n.position = Vector3(ox - TRAFFIC_RUN + k * TRAFFIC_RUN / 4.0, 0.0, lane)
-		traffic.append({node = n, speed = (9.0 + k % 3 * 2.5) * (1.0 if east else -1.0)})
+	# the traffic going by is the city's (OfficeTraffic), on all its roads
 
 
 ## The plaza over the banks: four floors of offices (ours are the 3rd and 4th) and a parapet. It uses
@@ -1022,7 +1005,7 @@ func _particles(col: Color, size: float, amount: int, life: float, vel: Vector3,
 	return p
 
 
-## Each frame: smoke from whoever is smoking or vaping, traffic on the road, the grill fires flicker.
+## Each frame: smoke from whoever is smoking or vaping, the grill fires flicker.
 func tick(dt: float, occupied: Dictionary) -> void:
 	_t += dt
 	for i in main.stations.size():
@@ -1040,11 +1023,5 @@ func tick(dt: float, occupied: Dictionary) -> void:
 			var pf: CPUParticles3D = puffs[i]
 			var cycle := fmod(_t + float(pf.get_meta("phase")), 3.4)
 			pf.emitting = on and (always_puff or (cycle > 2.3 and cycle < 3.1))      # breathe in (hand to mouth), then breathe out a cloud
-	for car in traffic:
-		var n: Node3D = car.node
-		n.position.x += float(car.speed) * dt
-		var ox := float(X[0])
-		if n.position.x > ox + TRAFFIC_RUN: n.position.x = ox - TRAFFIC_RUN
-		elif n.position.x < ox - TRAFFIC_RUN: n.position.x = ox + TRAFFIC_RUN
 	for f in flames:
 		(f.light as OmniLight3D).light_energy = float(f.base) * (0.85 + 0.15 * sin(_t * 13.0) + 0.1 * sin(_t * 7.3))
