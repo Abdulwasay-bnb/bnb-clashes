@@ -1276,11 +1276,13 @@ func _set_view(on: bool) -> void:
 	fpp = on
 	if fpp:
 		look_yaw = atan2(-my_dir.x, -my_dir.y) if my_dir != Vector2.ZERO else 0.0
-		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.08
+		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.05
 	else:
 		cam.fov = 50; cam.near = 0.25; cam.rotation = Vector3.ZERO
 		cam.position = Vector3.ZERO     # the follow camera snaps back behind you
-		if my_rig != null: my_rig.visible = true
+		if my_rig != null:
+			my_rig.visible = true
+			if my_rig.has_method("hide_head"): my_rig.call("hide_head", false)
 	if fpp_shell != null:
 		fpp_shell.visible = fpp
 		if fpp and not fpp_shell.has_meta("lamps"): _ceiling_lamps()
@@ -1685,8 +1687,10 @@ func _process(dt: float) -> void:
 	if my_dress != null: my_dress.visible = my_rig.visible
 
 
-## First person: the camera is at your eyes; you don't see yourself, your name tag or your ring.
+## First person: the camera is at your eyes. You see your own body, arms and legs (sitting, smoking,
+## emotes), not your head, name tag or ring. In a car it sits over the bonnet: the cars have no inside.
 var _fpp_act := ""
+var _eye_y := 0.0
 func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
 	var driving := my_act.begins_with("drive:")
 	var seated := my_act.begins_with("sit:") or my_act.begins_with("st:")
@@ -1699,11 +1703,25 @@ func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
 	if driving: look_yaw = lerp_angle(look_yaw, atan2(-my_dir.x, -my_dir.y), clampf(dt * 6.0, 0.0, 1.0))
 	elif not my_moving and not seated and not OfficeRides.airborne(my_act):
 		my_dir = _fwd()     # standing: you face where you look, so colleagues see you turn
-	var eye := (1.3 if driving else (1.12 if seated else 1.62)) * float(C.get("scale", 1.0))
-	cam.position = my_rig.position + Vector3(0, eye + up, 0)
+	var look := Vector3(-sin(look_yaw), 0, -cos(look_yaw))
+	var scale := float(C.get("scale", 1.0))
+	if driving and OfficeRides.is_car(OfficeRides.vehicle_of(my_act)):
+		var f := Vector3(my_dir.x, 0, my_dir.y).normalized()
+		cam.position = my_rig.position + f * 0.95 + Vector3(0, 1.22 + up, 0)     # over the bonnet, just ahead of the windscreen
+	else:
+		my_rig.visible = true
+		var eye: Vector3 = my_rig.position + Vector3(0, (1.12 if seated else 1.62) * scale + up, 0)
+		if my_rig.has_method("hide_head"):
+			my_rig.call("hide_head", true); eye = my_rig.call("eye_point")
+		# the head bobs with every step: keep the height steady (eased), the rest follows the head
+		var want_y := eye.y if not my_moving else my_rig.position.y + (1.12 if seated else 1.62) * scale + up
+		_eye_y = want_y if absf(_eye_y - want_y) > 0.6 else lerpf(_eye_y, want_y, clampf(dt * 10.0, 0.0, 1.0))
+		# at the eyes (a hand raised to the mouth is in view); looking down, further forward, as real eyes
+		# are ahead of the neck: you see your chest, legs and feet, not the top of your collar
+		var down := clampf(-look_pitch / 1.1, 0.0, 1.0)
+		cam.position = Vector3(eye.x, _eye_y - down * 0.06, eye.z) + look * (0.03 + down * 0.24)
 	cam.rotation = Vector3(look_pitch, look_yaw, 0)
-	my_rig.visible = false; my_tag.visible = false; my_ring.visible = false
-	if my_dress != null: my_dress.visible = false
+	my_tag.visible = false; my_ring.visible = false
 
 
 ## What someone holds in the hand at a station: a cigarette, a vape pen or a cup of tea.
@@ -1810,6 +1828,7 @@ func _start_demo() -> void:
 			var c := a.substr(8).split(",")
 			close_cam = Vector3(float(c[0]), float(c[1]), float(c[2]))
 		if a.begins_with("--yaw="): look_yaw = deg_to_rad(float(a.substr(6)))
+		if a.begins_with("--pitch="): look_pitch = deg_to_rad(float(a.substr(8)))     # first person: look up / down (desktop checks)
 		if a == "--puffs": floors.always_puff = true
 		if a == "--look":
 			_set_my_avatar({model = "female", skin = "#b57d56", hair_style = "hair_ponytail", hair = "#6b4423", face = "none", glasses = true, outfit = "pakistani", colour = "#26b1ce"})

@@ -1782,6 +1782,29 @@ func _make_accessories(list: Array) -> void:
 			accs.append({node = mi, b = bones[part[0]], off = off, basis = bas})
 
 
+## First person: shrink your own head (with the hair on it) and hide what sits on it, so the camera
+## at your eyes sees your body, arms and legs instead of the inside of your face.
+var head_hidden := false
+func hide_head(on: bool) -> void:
+	if not bones.has("head"): return
+	if on: skel.set_bone_pose_scale(bones.head, Vector3.ONE * 0.001)
+	elif head_hidden: skel.set_bone_pose_scale(bones.head, head_scale)
+	if on != head_hidden:
+		for a in accs:
+			if int(a.b) == int(bones.head): (a.node as Node3D).visible = not on
+		# no shadow while it's hidden (a headless shadow on the floor)
+		for mi in find_children("*", "GeometryInstance3D", true, false):
+			(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	head_hidden = on
+
+
+## Where your eyes are now (world space), from the head bone; the rig's top if it has none.
+func eye_point() -> Vector3:
+	if not bones.has("head"): return global_position + Vector3(0, 1.6, 0)
+	var g: Transform3D = skel.global_transform * skel.get_bone_global_pose(bones.head)
+	return g.origin + Vector3(0, 0.07, 0)
+
+
 func _place_accessories(G: Dictionary) -> void:
 	for a in accs:
 		var b: int = a.b
