@@ -365,26 +365,186 @@ def join(objs, name):
     return objs[0]
 
 
-# the kameez: sleeves and body as a shell over the skin, a flared skirt to the knee (women: below it)
+# ---- tubes: garments that hang from the body instead of hugging it. Each ring goes round everything of
+# the body at its height (its convex outline from a centre), and never comes in again below a wider ring,
+# so cloth falls straight from the bust, the hips or the knee the way real cloth does. Built for every
+# body shape key, so it fits the slim, heavy and muscular builds too.
+SPINE = [(n, joint(n).z) for n in ("Neck", "Spine2", "Spine1", "Spine", "Hips")]     # top down
+
+
+def spine_weights(z):
+    """Which spine bones carry a point at height z (above the hips)."""
+    if z >= SPINE[0][1]:
+        return {SPINE[0][0]: 1.0}
+    for (a, za), (b, zb) in zip(SPINE, SPINE[1:]):
+        if zb <= z <= za:
+            t = (za - z) / max(za - zb, 1e-4)
+            return {a: 1.0 - t, b: t}
+    return {"Hips": 1.0}
+
+
+def tube(name, zs, segs, sel, centre, radius, weights, cut=None, uv_u=4.0, uv_v=6.0, hem_lift=None):
+    """Rings at heights zs round the body points sel(c, z) picks, about centre(pts) -> (cx, cy).
+    radius(i, j, h, prev, z) -> the ring's radius in direction j (h: the body's extent that way, prev: the
+    ring above's). weights(z, x) -> {bone: weight}. cut(i, j) -> leave that face out (slits)."""
+    dirs = [(math.cos(math.tau * j / segs), math.sin(math.tau * j / segs)) for j in range(segs)]
+    shapes = {}
+    for kname, cos in key_coords().items():
+        arr = np.array([tuple(c) for c in cos])
+        ok = np.array([no_hand(c) for c in cos]) & (arr[:, 2] > 0)
+        verts = []
+        prev = None
+        cx = cy = None
+        for i, z in enumerate(zs):
+            band = arr[ok & (np.abs(arr[:, 2] - z) < 0.014)]
+            band = band[[sel(Vector(p), z) for p in band]] if len(band) else band
+            if len(band) == 0:
+                band = last
+            last = band
+            if cx is None or i == 0:
+                cx, cy = centre(band)
+            hs = [float(np.max((band[:, 0] - cx) * dx + (band[:, 1] - cy) * dy)) for dx, dy in dirs]
+            rs = [radius(i, j, hs[j], None if prev is None else prev[j], z) for j in range(segs)]
+            prev = rs
+            t = i / max(len(zs) - 1, 1)
+            verts += [Vector((cx + dx * r, cy + dy * r, z + (hem_lift(dx, dy, t) if hem_lift else 0.0))) for (dx, dy), r in zip(dirs, rs)]
+        shapes[kname] = verts
+    rings = len(zs)
+    me = bpy.data.meshes.new(name)
+    base = shapes["Basis"]
+    faces = [(i * segs + j, i * segs + (j + 1) % segs, (i + 1) * segs + (j + 1) % segs, (i + 1) * segs + j)
+             for i in range(rings - 1) for j in range(segs) if not (cut and cut(i, j))]
+    me.from_pydata([tuple(v) for v in base], [], faces)
+    me.update()
+    o = bpy.data.objects.new(name, me)
+    ctx.collection.objects.link(o)
+    uv = me.uv_layers.new()
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index
+            uv.data[li].uv = ((vi % segs) / segs * uv_u, base[vi].z * uv_v)
+    o.shape_key_add(name="Basis", from_mix=False)
+    for kname, verts in shapes.items():
+        if kname == "Basis":
+            continue
+        k = o.shape_key_add(name=kname, from_mix=False)
+        for d, c in zip(k.data, verts):
+            d.co = c
+    groups = {}
+    for vi, c in enumerate(base):
+        for bone, w in weights(c.z, c.x).items():
+            if w <= 0.0:
+                continue
+            if bone not in groups:
+                groups[bone] = o.vertex_groups.new(name="mixamorig:" + bone)
+            groups[bone].add([vi], w, "REPLACE")
+    return o
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+# ---- the kameez: a loose shirt to the knee (women: below it) with slits up the sides, sleeves to the wrist
 hem_z = knee_z - (0.09 if FEMALE else -0.01)
 cuff_x = wrist_x - 0.04
-upper = shell(body, lambda c: hips_z + 0.1 < c.z < neck_z - 0.028 and abs(c.x) < cuff_x, "kameez_upper", 0.012, 6.0, smooth=2)
-low = skirt("kameez_skirt", hips_z + 0.12, hem_z)    # from the waist, overlapping the top
-kameez_top = join([upper, low], f"Wear_{KAMEEZ}_Tops")
-# the shalwar: loose trousers gathered at the ankle
-shalwar = shell(body, lambda c: ankle_z + 0.025 < c.z < hips_z + 0.06 and abs(c.x) < 0.34, f"Wear_{KAMEEZ}_Bottoms",
-                lambda c: 0.01 + 0.028 * smoothstep(ankle_z + 0.04, ankle_z + 0.2, c.z) * (1 - smoothstep(hem_z - 0.12, hem_z - 0.02, c.z)),
-                6.0, smooth=2)   # close under the kameez, loose below its hem, gathered at the ankle
+armpit_z = shoulder.z - 0.11
+slit_z = hips_z - 0.03
+K_RINGS, K_SEGS = 22, 64
+kz = [armpit_z - (armpit_z - hem_z) * i / (K_RINGS - 1) for i in range(K_RINGS)]
+
+
+def kameez_r(i, j, h, prev, z):
+    t = i / (K_RINGS - 1)
+    want = h + 0.016 + 0.01 * t + 0.035 * smoothstep(slit_z, hem_z, z)      # room to move, flaring a little to the hem
+    return want if prev is None else max(want, prev * 0.975)                  # it hangs from the bust, only a little shaped at the waist
+
+
+def kameez_w(z, x):
+    if z >= hips_z:
+        return spine_weights(z)
+    leg = 0.5 * smoothstep(hips_z, hem_z, z) * min(1.0, abs(x) / 0.12)
+    return {"Hips": 1.0 - leg, ("LeftUpLeg" if x > 0 else "RightUpLeg"): leg}
+
+
+slit = {0, K_SEGS - 1, K_SEGS // 2 - 1, K_SEGS // 2}        # the faces either side of +x and -x
+
+
+def kameez_cut(i, j):
+    return kz[i + 1] < slit_z and j in slit
+
+
+body_tube = tube("kameez_body", kz, K_SEGS, lambda c, z: abs(c.x) < shoulder.x + 0.01, lambda b: (0.0, float(np.mean(b[:, 1]))),
+                 kameez_r, kameez_w, kameez_cut, uv_u=8.0)
+upper = shell(body, lambda c: armpit_z - 0.045 < c.z < neck_z - 0.028 and abs(c.x) < cuff_x, "kameez_upper",
+              lambda c: 0.012 + 0.014 * smoothstep(shoulder.x + 0.02, cuff_x, abs(c.x)), 6.0, smooth=2)   # sleeves a bit loose at the cuff
+kameez_top = join([upper, body_tube], f"Wear_{KAMEEZ}_Tops")
+
+# ---- the shalwar: close under the kameez, then wide legs falling from the knee, gathered at the ankle
+s_top = shell(body, lambda c: hem_z - 0.12 < c.z < hips_z + 0.06 and abs(c.x) < 0.34, "shalwar_top", 0.012, 6.0, smooth=2)
+S_RINGS, S_SEGS = 16, 32
+legs = []
+for side in (1, -1):
+    sz = [hem_z - 0.06 - (hem_z - 0.06 - (ankle_z + 0.03)) * i / (S_RINGS - 1) for i in range(S_RINGS)]
+
+    def shalwar_r(i, j, h, prev, z, sz=sz):
+        gather = smoothstep(ankle_z + 0.16, ankle_z + 0.04, z)              # drawn in to the ankle cuff
+        pleat = 1.0 + 0.07 * math.sin(j * math.tau * 5 / S_SEGS + i * 0.7) * (1.0 - gather)
+        loose = h + 0.03 + 0.03 * smoothstep(sz[0], sz[0] - 0.15, z)
+        r = loose if prev is None else max(loose, prev * (1.0 if gather == 0 else 0.0) + loose * (gather > 0))
+        return lerp(r * pleat, h + 0.012, gather)
+
+    def shalwar_w(z, x, side=side):
+        lo = smoothstep(knee_z + 0.06, knee_z - 0.06, z)
+        nm = "Left" if side > 0 else "Right"
+        return {nm + "UpLeg": 1.0 - lo, nm + "Leg": lo}
+
+    legs.append(tube(f"shalwar_leg{side}", sz, S_SEGS, lambda c, z, side=side: c.x * side > 0.01 and abs(c.x) < 0.34,
+                     lambda b: (float(np.mean(b[:, 0])), float(np.mean(b[:, 1]))), shalwar_r, shalwar_w))
+shalwar = join([s_top] + legs, f"Wear_{KAMEEZ}_Bottoms")
 delete_group(KAMEEZ, lambda c: (hips_z + 0.01 < c.z < neck_z - 0.05 and abs(c.x) < cuff_x - 0.03)
              or (ankle_z + 0.06 < c.z <= hips_z + 0.01 and abs(c.x) < 0.34))
 custom_wear = {KAMEEZ: (kameez_top, shalwar)}
+# the mascot suit: a fleece onesie from the neck to the wrists and ankles, for the animal and mascot
+# costumes (the game paints it fur, scales or wool and puts their head on)
+onesie_top = shell(body, lambda c: hips_z - 0.03 < c.z < neck_z - 0.012 and abs(c.x) < wrist_x - 0.012, "Wear_onesie_Tops",
+                   lambda c: 0.017 + 0.006 * smoothstep(shoulder.x, wrist_x, abs(c.x)), 6.0, smooth=3)
+onesie_bottom = shell(body, lambda c: ankle_z + 0.004 < c.z < hips_z + 0.02 and abs(c.x) < 0.34, "Wear_onesie_Bottoms",
+                      lambda c: 0.018 + 0.008 * smoothstep(knee_z, ankle_z + 0.05, c.z), 6.0, smooth=3)
+delete_group("onesie", lambda c: ankle_z + 0.03 < c.z < neck_z - 0.035 and abs(c.x) < wrist_x - 0.045)
+custom_wear["onesie"] = (onesie_top, onesie_bottom)
 extras_wear = []
 if FEMALE:
+    # the hijab: wrapped round the head with room over the crown and a fuller back, the face framed, then
+    # draped over the neck, shoulders and chest
+    chin_z = mouth_z - 0.05
+
     def face_oval(c):
-        return c.y < head_mid_y - 0.005 and abs(c.x) < 0.064 and mouth_z - 0.045 < c.z < eye_z + 0.048
-    hijab = shell(body, lambda c: c.z > shoulder.z - 0.07 and abs(c.x) < shoulder.x + 0.03 and not face_oval(c), "Hijab",
-                  lambda c: 0.02 + 0.02 * smoothstep(eye_z - 0.02, eye_z + 0.1, c.z) + 0.02 * smoothstep(neck_z, neck_z - 0.06, c.z), 6.0, smooth=6)
-    extras_wear = [hijab]       # (a dupatta as a shell over the chest looked like a fur shrug: left out)
+        return c.y < head_mid_y - 0.005 and abs(c.x) < 0.064 and chin_z + 0.004 < c.z < eye_z + 0.048
+    wrap = shell(body, lambda c: c.z > chin_z - 0.01 and abs(c.x) < 0.2 and not face_oval(c), "hijab_wrap",
+                 lambda c: 0.014 + 0.012 * smoothstep(eye_z - 0.02, eye_z + 0.1, c.z) + 0.03 * smoothstep(head_mid_y, head_mid_y + 0.09, c.y),
+                 6.0, smooth=6)
+    H_RINGS, H_SEGS = 16, 64
+
+    def hem_lift(dx, dy, t):
+        """The drape is longer down the front and back than over the arms: a rounded hem."""
+        return dx * dx * 0.11 * smoothstep(0.25, 1.0, t)
+    drape_bot = chest_z - (0.04 if FEMALE else 0.0)
+    hz = [chin_z + 0.01 - (chin_z + 0.01 - drape_bot) * i / (H_RINGS - 1) for i in range(H_RINGS)]
+
+    def drape_r(i, j, h, prev, z):
+        if z > shoulder.z + 0.03:                       # wrapped snugly under the chin and round the neck
+            return h + 0.016
+        want = h + 0.02 + 0.015 * i / (H_RINGS - 1)     # then over the shoulders, falling from them
+        return want if prev is None else max(want, prev)
+
+    def drape_w(z):
+        t = smoothstep(chin_z, drape_bot, z)
+        return {"Neck": 1.0 - t, "Spine2": t}
+    drape = tube("hijab_drape", hz, H_SEGS, lambda c, z: abs(c.x) < shoulder.x + 0.03,
+                 lambda b: (0.0, float(np.mean(b[:, 1]))), drape_r, lambda z, x: drape_w(z), uv_u=6.0, hem_lift=hem_lift)
+    hijab = join([wrap, drape], "Hijab")
+    extras_wear = [hijab]
 
 
 # the face as its own mesh (the game measures it to fit hats, glasses and beards)
@@ -546,6 +706,7 @@ if FEMALE:     # the blouse comes with a short skirt: office women wear it with 
 # the body, split by which outfits cover it: "BodyHide_<id+id>" pieces the game hides under those outfits
 masks = {wid: body.vertex_groups["Delete." + a].index for wid, a in WEAR.items()}
 masks[KAMEEZ] = body.vertex_groups["Delete." + KAMEEZ].index
+masks["onesie"] = body.vertex_groups["Delete.onesie"].index
 
 
 def covered_by(f, dl):

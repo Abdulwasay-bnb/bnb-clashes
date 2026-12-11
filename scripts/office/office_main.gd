@@ -137,6 +137,7 @@ const SEAT_TABLES := ["desk", "table", "tableRound", "tableCoffeeSquare", "table
 var sim: OfficeSim
 var city: OfficeCity
 var env: Environment
+var fixed_cam: Array = []
 var mg: MafiaGame                      # borrowed for its floor and furniture builders (never added to the tree)
 var world: Node3D
 var cam: Camera3D
@@ -1707,6 +1708,8 @@ func _process(dt: float) -> void:
 	# outdoors on the ground: the real sky and a light haze that hides where the city stops being drawn
 	env.background_mode = Environment.BG_SKY if level == 0 else Environment.BG_COLOR
 	env.fog_enabled = level == 0
+	if fixed_cam.size() == 2:      # desktop checks: --cam=x,y,z,tx,ty,tz
+		cam.position = fixed_cam[0]; cam.look_at(fixed_cam[1]); return
 	if close_cam != Vector3.ZERO:
 		cam.position = my_rig.position + close_cam
 		cam.look_at(my_rig.position + Vector3(0, 1.35, 0)); return
@@ -1882,7 +1885,21 @@ func _start_demo() -> void:
 				_add_person({id = id, u = "lineup_%d" % i, name = "%s %s" % [L[i][1].substr(5), L[i][2]], x = my_pos.x - 5.25 + i * 1.5, z = my_pos.y + 2.0, status = "working"})
 				_set_avatar(id, {model = L[i][0], skin = L[i][3], hair_style = L[i][1], hair = L[i][4], face = "none", glasses = false, outfit = OUTFITS_TEST[i % OUTFITS_TEST.size()] if args.has("--outfits") else "casual", colour = ["#26b1ce", "#8a2b3a", "#e8e2d0", "#2f5d8a", "#7a5a9a", "#c9a35a", "#3c6e47", "#222831"][i], build = L[i][2] if L[i][2] != "" else "average"})
 				people[id].pos = Vector2(my_pos.x - 5.25 + i * 1.5, my_pos.y + 2.0); people[id].goal = people[id].pos
-				people[id].dir = Vector2(0, 1); people[id].act = ""; people[id].tag.visible = false
+				people[id].dir = Vector2(0, 1); people[id].act = ""; people[id].tag.visible = false; people[id].still = true
+		if a.begins_with("--cam="):
+			var c6 := a.substr(6).split(",")
+			fixed_cam = [Vector3(float(c6[0]), float(c6[1]), float(c6[2])), Vector3(float(c6[3]), float(c6[4]), float(c6[5]))]
+		if a == "--costumes":     # the creature and mascot costumes in a row facing the camera (desktop checks)
+			var who := ["tuaha_aamir", "abdul_wasay", "muhammad_mubarak", "sarfraz_yousaf", "hamza_khan", "muhammad_nauman_nawaz"]
+			for i in who.size():
+				var id := 60 + i
+				var at := Vector2(my_pos.x - 3.75 + i * 1.5, my_pos.y - 3.2)
+				_add_person({id = id, u = who[i], name = who[i], x = at.x, z = at.y, status = "working", costume = 0})
+				people[id].pos = at; people[id].goal = at
+				people[id].dir = Vector2(0, 1); people[id].act = ""; people[id].tag.visible = false; people[id].still = true
+		if a.begins_with("--wear="):     # --wear=kurta / pakistani / hijab: you in that outfit (desktop checks)
+			var w := a.substr(7)
+			_set_my_avatar({model = "female" if w in ["pakistani", "hijab", "formal_f"] else "male", skin = "#c68d68", hair_style = "hair_short", hair = "#17120f", face = "none", glasses = false, outfit = w, colour = "#2f5d8a"})
 		if a == "--look-male":
 			_set_my_avatar({model = "male", skin = "#a8714e", hair_style = "hair_short", hair = "#17120f", face = "beard", glasses = true, outfit = "casual", colour = "#1f3a93"})
 		if a.begins_with("--act="):     # --act=st:smoke:0 / sit:sofa:0: you, already doing it there (desktop checks)
@@ -1958,6 +1975,7 @@ func _demo_tick(dt: float) -> void:
 	demo_t = 2.5
 	for id in people:
 		var v: Dictionary = people[id]
+		if v.get("still", false): continue      # --costumes: stand for the picture
 		if String(v.act) == "" and randf() < 0.5:
 			var g: Vector2 = v.goal + Vector2(randf_range(-4, 4), randf_range(-4, 4))
 			if not sim.blocked(g, RADIUS): v.goal = g; v.dir = (g - v.pos).normalized()
