@@ -135,6 +135,8 @@ var decor: Array = []                   # OFFICE_DECOR plus everyone's desks (of
 const SEAT_TABLES := ["desk", "table", "tableRound", "tableCoffeeSquare", "tableCoffee"]
 
 var sim: OfficeSim
+var city: OfficeCity
+var env: Environment
 var mg: MafiaGame                      # borrowed for its floor and furniture builders (never added to the tree)
 var world: Node3D
 var cam: Camera3D
@@ -249,6 +251,7 @@ func _ready() -> void:
 	events = OfficeEvents.new(); events.world = world; events.mg = mg; events.font = font
 	floors = OfficeFloors.new(); floors.main = self; floors.mg = mg; floors.font = font
 	rides = OfficeRides.new(); rides.setup(self)
+	city = OfficeCity.new(); city.setup(self); sim.city = city     # the neighbourhood round the parking
 	desks.map_seats(seats, decor)
 	for id in ROOM_NAMES: rooms[id] = {name = ROOM_NAMES[id], kind = "room"}
 	_build_world()
@@ -406,11 +409,12 @@ func _seat_face(p: Vector2, fwd: Vector2) -> Vector2:
 
 
 func _build_world() -> void:
-	OfficeLook.light(world, INK)     # sky ambient, soft sun shadows, AgX (office_look.gd)
+	env = (OfficeLook.light(world, INK)[0] as WorldEnvironment).environment     # sky ambient, soft sun shadows, AgX (office_look.gd)
 	for l in OfficeFloors.LEVELS:
 		var g: Array = OfficeFloors.GROUND[l]
 		var ox := float(OfficeFloors.X[l])
-		_holed_floor(Rect2(ox - 31, -21, 62, 42), -0.1, 0.0, mg._tex_mat(g[0], g[1], g[2]), OfficeFloors.stair_hole(l))
+		var fr := Rect2(ox - 31, -21, 62, 29.3 if l == 0 else 42.0)     # the parking stops at its railing: the road beyond is the city's
+		_holed_floor(fr, -0.1, 0.0, mg._tex_mat(g[0], g[1], g[2]), OfficeFloors.stair_hole(l))
 	for rm in all_rooms():
 		var r: Array = rm.r
 		var c := Vector2((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
@@ -1697,6 +1701,12 @@ func _process(dt: float) -> void:
 	floors.tick(dt, busy)
 	party.plates(stations, busy)
 	rides.show_parked(_driven())
+	# the city round the parking: built as you come near; out there the camera sees much further
+	city.tick(cam, my_rig.position + Vector3(0, 1.0, 0), not fpp and close_cam == Vector3.ZERO)
+	cam.far = 600.0 if level == 0 else 160.0
+	# outdoors on the ground: the real sky and a light haze that hides where the city stops being drawn
+	env.background_mode = Environment.BG_SKY if level == 0 else Environment.BG_COLOR
+	env.fog_enabled = level == 0
 	if close_cam != Vector3.ZERO:
 		cam.position = my_rig.position + close_cam
 		cam.look_at(my_rig.position + Vector3(0, 1.35, 0)); return
@@ -1830,7 +1840,7 @@ func _start_demo() -> void:
 		if a == "--leap": _do("st:%d" % _station_of("leap", 0))
 		if a.begins_with("--press-e="): _press_e_later(float(a.substr(10)))      # --press-e=secs: press E then
 		if a == "--others-ride":     # colleagues seen driving, on a bike and coming down under a parachute
-			for k in [[11, "drive:3", Vector2(-120.0, 2.0), Vector2(1, 0)], [12, "drive:12", Vector2(-114.0, 4.0), Vector2(-1, 0)], [13, "chute", Vector2(-108.0, -1.0), Vector2(0, 1)]]:
+			for k in [[11, "drive:3", Vector2(OfficeFloors.PX, 2.0), Vector2(1, 0)], [12, "drive:12", Vector2(OfficeFloors.PX + 6.0, 4.0), Vector2(-1, 0)], [13, "chute", Vector2(OfficeFloors.PX + 12.0, -1.0), Vector2(0, 1)]]:
 				people[k[0]].act = k[1]; people[k[0]].pos = k[2]; people[k[0]].goal = k[2]; people[k[0]].dir = k[3]; people[k[0]].act_t = 0.0
 				if k[1] == "chute": people[k[0]].act_t = -1.6     # mid-way down when the picture is taken
 		if a.begins_with("--wait="): _jump_wait = float(a.substr(7))
@@ -1922,6 +1932,7 @@ func _press_e_later(secs: float) -> void:
 func _shot_later(path: String) -> void:
 	await get_tree().create_timer(4.0 if _jump_wait <= 0.0 else _jump_wait).timeout
 	print("prompt: ", _prompt, " at ", my_pos, " closed ", _ceo_closed(), " moving ", my_moving, " target ", target, " act ", my_act, " t ", my_act_t, " level ", level, " fade ", fade.color.a, " cam ", cam.position)
+	print("perf fps ", Engine.get_frames_per_second(), " draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " prims ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
 

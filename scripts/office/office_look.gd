@@ -50,6 +50,8 @@ static func light(world: Node3D, background: Color) -> Array:
 	env.tonemap_exposure = 1.15
 	env.glow_enabled = true; env.glow_intensity = 0.25; env.glow_bloom = 0.0
 	env.glow_hdr_threshold = 1.2
+	env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = Color(0.8, 0.8, 0.8)     # used on the ground level (the city)
+	env.fog_depth_begin = 220.0; env.fog_depth_end = 560.0; env.fog_density = 1.0; env.fog_sky_affect = 0.0
 	env.adjustment_enabled = true; env.adjustment_contrast = 1.06; env.adjustment_saturation = 1.04
 	we.environment = env
 	world.add_child(we)

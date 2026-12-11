@@ -5,6 +5,7 @@ extends MafiaSim
 ## their own (the office's map is four times the size of BNB Mafia's).
 
 var by_level := {}
+var city: OfficeCity          # the neighbourhood round the parking (level 0)
 
 
 ## Call after the walls are all in.
@@ -17,6 +18,8 @@ func index_walls() -> void:
 
 
 func blocked(p: Vector2, r: float) -> bool:
-	for w in by_level.get(OfficeFloors.level_of(p.x), walls):
+	var l := OfficeFloors.level_of(p.x)
+	if l == 0 and city != null and city.blocked(p, r): return true
+	for w in by_level.get(l, walls):
 		if p.x > w.position.x - r and p.x < w.end.x + r and p.y > w.position.y - r and p.y < w.end.y + r: return true
 	return false

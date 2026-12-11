@@ -13,7 +13,13 @@ extends RefCounted
 ## must match them.
 
 const LEVELS := [0, 3, 4, 5]                     # in building order: parking, 3rd, 4th, rooftop
-const X := {0: -120.0, 3: 120.0, 4: 0.0, 5: 240.0}
+## The parking (ground level) sits far out to the west, in the middle of the real neighbourhood round the
+## office (OfficeCity: ~1.5 km of DHA Rahbar's roads in every direction), clear of the other levels.
+const PX := -3200.0
+const X := {0: PX, 3: 120.0, 4: 0.0, 5: 240.0}
+## Traffic on Main Boulevard (left-hand traffic): the near carriageway goes +x, the far one -x.
+const TRAFFIC_LANES := [18.6, 33.6]
+const TRAFFIC_RUN := 220.0
 const NAMES := {0: "Parking", 3: "3rd floor", 4: "4th floor", 5: "Rooftop"}
 const SHORT := {0: "P", 3: "3", 4: "4", 5: "R"}
 const OPEN := [0, 5]                             # outdoors: a railing round the edge, rooms without walls
@@ -69,9 +75,9 @@ const ROOMS := [
 	{id = "garden", r = [254, 4, 270, 20], open = true},
 	{id = "lobby5", r = [232, 12, 248, 20], doors = "n"},
 	# parking, beside the road
-	{id = "parking", r = [-150, -6, -90, 8], open = true},
-	{id = "psmoke", r = [-129, -12, -115, -6], open = true},
-	{id = "lobby0", r = [-112, -20, -96, -12], doors = "s"},
+	{id = "parking", r = [PX - 30, -6, PX + 30, 8], open = true},
+	{id = "psmoke", r = [PX - 9, -12, PX + 5, -6], open = true},
+	{id = "lobby0", r = [PX + 8, -20, PX + 24, -12], doors = "s"},
 ]
 const ROOM_NAMES := {"cafe": "CAFETERIA", "dev": "DEVELOPMENT", "lounge": "FOCUS LOUNGE", "wash4": "WASHROOMS",
 	"pray4": "PRAYER ROOM", "storage": "GAME ROOM", "print": "CREATIVE & QA", "board": "MEETING ROOM", "reception": "RECEPTION",
@@ -308,10 +314,10 @@ static func decor() -> Array:
 		]
 	# the ground floor lobby (door on the south, to the parking): the guard's desk, a bench, plants
 	out += [
-		{m = "kitchenBar", p = [-109.0, -17.0], r = 90, s = [2.6, 0.9, 1.05], block = true},
-		{m = "chairDesk", p = [-110.2, -17.0], r = 90, s = [0.8, 0.8, 1.0], seat = "visit"},
-		{m = "bench", p = [-104.0, -19.5], s = [2.4, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
-		{m = "pottedPlant", p = [-111.4, -12.6], s = [0.7, 0.7, 1.6]},
+		{m = "kitchenBar", p = [PX + 11.0, -17.0], r = 90, s = [2.6, 0.9, 1.05], block = true},
+		{m = "chairDesk", p = [PX + 9.8, -17.0], r = 90, s = [0.8, 0.8, 1.0], seat = "visit"},
+		{m = "bench", p = [PX + 16.0, -19.5], s = [2.4, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
+		{m = "pottedPlant", p = [PX + 8.6, -12.6], s = [0.7, 0.7, 1.6]},
 	]
 	# --- rooftop: BBQ terrace (long tables with benches), sunset lounge, garden benches, smoking benches
 	for tz in [-11.5, -6.0]:
@@ -339,8 +345,8 @@ static func decor() -> Array:
 		out.append({m = "pottedPlant", p = p, s = [1.0, 1.0, 2.0], block = true})
 	# --- parking: a bench by the banks where everyone has a smoke
 	out += [
-		{m = "bench", p = [-122.0, -11.3], s = [2.6, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
-		{m = "pottedPlant", p = [-128.4, -11.4], s = [0.8, 0.8, 1.6]}, {m = "pottedPlant", p = [-115.6, -11.4], s = [0.8, 0.8, 1.6]},
+		{m = "bench", p = [PX - 2.0, -11.3], s = [2.6, 0.6, 0.5], block = true, seat = "sofa", seats = 2},
+		{m = "pottedPlant", p = [PX - 8.4, -11.4], s = [0.8, 0.8, 1.6]}, {m = "pottedPlant", p = [PX + 4.4, -11.4], s = [0.8, 0.8, 1.6]},
 	]
 	return out
 
@@ -351,13 +357,14 @@ static func vehicles() -> Array:
 	var out: Array = []
 	# one row nose-in to the footpath in front of the building, like the real one; bikes along the front
 	var k := 0
-	for x in range(-147, -130, 3) + range(-98, -90, 3):
+	for xo in range(-27, -10, 3) + range(22, 30, 3):
+		var x := PX + float(xo)
 		if k % 5 != 3:
 			var pc: Array = PARKED_CARS[out.size() % PARKED_CARS.size()]
 			out.append({p = Vector2(float(x) + 0.5, -3.6), kind = "car", col = k % CAR_COLS.size(), style = pc[0], paint = pc[1], roof = pc[2]})
 		k += 1
 	for b in 9:
-		out.append({p = Vector2(-129.0 + b * 1.1, 5.6), kind = "bike", col = b % 4})
+		out.append({p = Vector2(PX - 9.0 + b * 1.1, 5.6), kind = "bike", col = b % 4})
 	return out
 
 
@@ -369,13 +376,13 @@ static func vehicle_walls() -> Array:
 		if v.kind == "car": out.append(Rect2(p.x - 0.95, p.y - 2.15, 1.9, 4.3))
 		else: out.append(Rect2(p.x - 0.2, p.y - 0.95, 0.4, 1.9))
 	# the banks on the ground floor (you can't go in), and the railing between the parking and the road
-	out.append(Rect2(-150.6, -21.0, 38.4, 9.0))
-	out.append(Rect2(-95.8, -21.0, 5.6, 9.0))
+	out.append(Rect2(PX - 30.6, -21.0, 38.4, 9.0))
+	out.append(Rect2(PX + 24.2, -21.0, 5.6, 9.0))
+	out.append(Rect2(PX - 31.0, -22.5, 62.0, 1.7))       # the back of the plaza (the real back street runs behind it)
 	# the railing has a gate at its east end (OfficeRides.GATE) onto the service road; on foot you can
 	# use the service road too, but the median's kerb keeps you off the main road
-	out.append(Rect2(-151.0, 8.0, 54.0, 0.3))
-	out.append(Rect2(-90.5, 8.0, 1.5, 0.3))
-	out.append(Rect2(-151.0, 12.3, 62.0, 0.3))
+	out.append(Rect2(PX - 31.0, 8.0, 54.0, 0.3))
+	out.append(Rect2(PX + 29.5, 8.0, 1.5, 0.3))
 	return out
 
 
@@ -393,7 +400,7 @@ static func stations() -> Array:
 		out.append({p = Vector2(x, -17.6), face = Vector2(0, -1), kind = "grill", name = "Grill some tikka", solo = true, game = ""})
 	for s in [[256.6, "smoke"], [259.4, "smoke"], [264.6, "vape"], [267.4, "vape"]]:
 		out.append({p = Vector2(s[0], -16.6), face = Vector2(0, -1), kind = s[1], name = "Have a smoke" if s[1] == "smoke" else "Vape", solo = true, game = ""})
-	for s2 in [[-127.0, "smoke"], [-125.0, "smoke"], [-119.0, "smoke"], [-117.0, "vape"]]:
+	for s2 in [[PX - 7.0, "smoke"], [PX - 5.0, "smoke"], [PX + 1.0, "smoke"], [PX + 3.0, "vape"]]:
 		out.append({p = Vector2(s2[0], -8.2), face = Vector2(0, 1), kind = s2[1], name = "Have a smoke" if s2[1] == "smoke" else "Vape", solo = true, game = ""})
 	# the parked cars and bikes: stand at the back and drive it (OfficeRides)
 	var vs := vehicles()
@@ -414,6 +421,8 @@ static func stations() -> Array:
 ## Walls for the levels: indoor floors have their outer walls, outdoor ones a railing (rails).
 static func outer_walls(level: int) -> Array:
 	var ox := float(X[level]); var T := 0.4
+	if level == 0:     # the parking: a railing down each side; the footpath and the road go on into the city
+		return [Rect2(ox - 31.0, -6.0, 0.3, 14.2), Rect2(ox + 30.7, -6.0, 0.3, 14.2)]
 	return [Rect2(ox - 31, -21, 62, T), Rect2(ox - 31, 20.6, 62, T), Rect2(ox - 31, -21, T, 42), Rect2(ox + 30.6, -21, T, 42)]
 
 
@@ -831,7 +840,7 @@ func _parking() -> void:
 	# the railing at the edge of the parking, then the road: a service lane, a green median with palms
 	# and yellow-and-black kerbs, and the main road (just to look at)
 	var rail := mg._mat(Color(0.3, 0.3, 0.32), 0.4)
-	# a gate at the east end (x -97 .. -90.5) lets cars and bikes out onto the service road (OfficeRides.GATE)
+	# a gate at the east end (x +23 .. +29.5 from the middle) lets cars and bikes out onto the service road (OfficeRides.GATE)
 	mg._box(Vector3(54.0, 0.08, 0.08), rail, Vector3(ox - 4.0, 0.9, 8.15))
 	mg._box(Vector3(1.5, 0.08, 0.08), rail, Vector3(ox + 30.25, 0.9, 8.15))
 	for k in 32:
@@ -844,23 +853,12 @@ func _parking() -> void:
 		arm.rotation.z = 1.29
 	var gate_sign := _label("SERVICE ROAD", 36, Vector3(ox + 26.2, 1.6, 8.15), Color(1.0, 0.85, 0.4), 0.006, 8)
 	gate_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	mg._box(Vector3(100.0, 0.04, 4.0), mg._mat(Color(0.18, 0.18, 0.2), 0.9), Vector3(ox, 0.0, 10.4))
-	mg._box(Vector3(62.0, 0.2, 2.6), mg._mat(Color(0.22, 0.4, 0.18), 0.95), Vector3(ox, 0.1, 13.7))
-	# the neighbourhood round the plot: grass and trees, so the edges aren't empty
-	mg._box(Vector3(140.0, 0.1, 110.0), mg._mat(Color(0.2, 0.32, 0.16), 0.95), Vector3(ox, -0.12, -5.0))
-	for k in 14:
-		var tz := -40.0 + (k % 7) * 9.0
-		var tx := ox - 40.0 if k < 7 else ox + 40.0
-		mg._box(Vector3(0.3, 2.0, 0.3), mg._mat(Color(0.35, 0.22, 0.12), 0.9), Vector3(tx + (k % 3), 1.0, tz))
-		var crown := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 2.0; sm.height = 3.4
-		crown.mesh = sm; crown.material_override = mg._mat(Color(0.18, 0.38, 0.17), 0.9); crown.position = Vector3(tx + (k % 3), 3.2, tz)
-		main.world.add_child(crown)
-	for side in [12.35, 15.05]:
-		for k in 62:
-			mg._box(Vector3(1.0, 0.22, 0.25), mg._mat([Color(0.95, 0.78, 0.1), Color(0.08, 0.08, 0.08)][k % 2], 0.7), Vector3(ox - 30.5 + k, 0.11, side))
-	mg._box(Vector3(100.0, 0.04, 9.0), mg._mat(Color(0.16, 0.16, 0.18), 0.9), Vector3(ox, 0.0, 19.6))
-	for k in 16: mg._box(Vector3(1.8, 0.02, 0.14), mg._mat(Color(0.95, 0.95, 0.9), 0.6), Vector3(ox - 30.0 + k * 4.0, 0.03, 18.2))
-	for k in 7: _palm(Vector3(ox - 27.0 + k * 9.0, 0.2, 13.7))
+	# the railings down the parking's sides (OfficeFloors.outer_walls)
+	for sx in [-30.85, 30.85]:
+		mg._box(Vector3(0.08, 0.08, 14.2), rail, Vector3(ox + sx, 0.9, 1.1))
+		for k in 8: mg._box(Vector3(0.08, 0.9, 0.08), rail, Vector3(ox + sx, 0.45, -6.0 + k * 2.0))
+	# the roads, houses and plazas round it are the city (OfficeCity); the plaza itself above the banks:
+	_plaza_upstairs(ox)
 	for k in 4:
 		var lx := ox - 24.0 + k * 16.0
 		mg._box(Vector3(0.14, 5.5, 0.14), rail, Vector3(lx, 2.75, 12.9))
@@ -869,22 +867,49 @@ func _parking() -> void:
 	light(Vector3(ox - 10.0, 5.0, 2.0), 22.0, 0.7, Color(1.0, 0.9, 0.75))
 	light(Vector3(ox + 14.0, 5.0, 2.0), 18.0, 0.6, Color(1.0, 0.9, 0.75))
 	# where we smoke: beside the banks
-	for x in [-126.0, -124.0, -118.0]: _ashtray(Vector2(x, -7.0))
-	var ps := _label("SMOKING CORNER", 40, Vector3(-122.0, 2.0, -6.4), Color(0.95, 0.9, 0.8), 0.007, 10)
+	for x in [PX - 6.0, PX - 4.0, PX + 2.0]: _ashtray(Vector2(x, -7.0))
+	var ps := _label("SMOKING CORNER", 40, Vector3(PX - 2.0, 2.0, -6.4), Color(0.95, 0.9, 0.8), 0.007, 10)
 	ps.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	# traffic going by
 	for k in 8:
 		var kind: String = ["car", "bike", "car", "rickshaw", "car", "bike", "car", "car"][k]
-		var lane := 16.8 if k % 2 == 0 else 19.6
+		var lane: float = TRAFFIC_LANES[k % 2]
 		var n := Node3D.new(); main.world.add_child(n)
 		if kind == "car":
 			var tc: Array = PARKED_CARS[(k * 3 + 1) % PARKED_CARS.size()]
 			_car(Vector2.ZERO, tc[1], false, n, tc[0], tc[2])
 		elif kind == "bike": _bike(Vector2.ZERO, k % 4, n, true)
 		else: _rickshaw(n)
-		n.rotation.y = -PI / 2 if lane < 18.0 else PI / 2
-		n.position = Vector3(ox - 40.0 + k * 10.0, 0.0, lane)
-		traffic.append({node = n, speed = (7.0 + k % 3 * 2.0) * (1.0 if lane < 18.0 else -1.0)})
+		var east := k % 2 == 0
+		n.rotation.y = -PI / 2 if east else PI / 2
+		n.position = Vector3(ox - TRAFFIC_RUN + k * TRAFFIC_RUN / 4.0, 0.0, lane)
+		traffic.append({node = n, speed = (9.0 + k % 3 * 2.5) * (1.0 if east else -1.0)})
+
+
+## The plaza over the banks: four floors of offices (ours are the 3rd and 4th) and a parapet. It uses
+## the city's building shader, so in the high camera it's cut away when you're in the lobby under it.
+func _plaza_upstairs(ox: float) -> void:
+	var D := 5.25                                    # half its depth: z -12 .. -22.5
+	var c := Vector2(ox, -12.0 - D)
+	var ms := OfficeCity.Mesher.new()
+	var ax := Vector2(1, 0); var fz := Vector2(0, 1)
+	var col := Color(0.86, 0.84, 0.8)
+	ms.box(c, ax, fz, 31.0, D, 3.4, 18.0, col, 3, 0.0)
+	ms.box(c, ax, fz, 31.0, D, 18.0, 19.0, col.darkened(0.12), 0)
+	ms.box(c - fz * (D + 0.05), ax, fz, 31.2, 0.2, 3.3, 3.6, Color(0.3, 0.3, 0.32), 0)      # the band over the shop signs
+	ms.box(Vector2(ox - 11.4, -21.75), ax, fz, 19.2, 0.75, 0.0, 3.4, col, 3, 0.0)      # the ground floor's back, behind the banks
+	ms.box(Vector2(ox + 16.0, -21.25), ax, fz, 15.0, 1.25, 0.0, 3.4, col, 3, 0.0)
+	for x in [-31.0, -15.5, 0.0, 15.5, 31.0]:       # the concrete frame down the front
+		ms.box(c + ax * x - fz * (D + 0.1), ax, fz, 0.35, 0.25, 3.4, 18.6, col.darkened(0.05), 0)
+	ms.quad(Vector3(ox - 31.0, 3.4, c.y + D), Vector3(ox + 31.0, 3.4, c.y + D),
+		Vector3(ox + 31.0, 3.4, c.y - D), Vector3(ox - 31.0, 3.4, c.y - D), Color(0.9, 0.9, 0.9))   # the lobby's ceiling, from below
+	var mi := MeshInstance3D.new(); mi.mesh = ms.commit(); mi.material_override = main.city.bld_m
+	main.world.add_child(mi)
+	var nm := _label("MEEZAN BANK PLAZA", 160, Vector3(ox, 18.5, -12.0), Color(1, 1, 1), 0.012, 0)
+	nm.outline_size = 0
+	var bb := _label("BIT & BYTES", 110, Vector3(ox + 16.0, 13.0, -11.9), Color(0.55, 0.9, 1.0), 0.012, 12)
+	bb.double_sided = false
+	light(Vector3(ox, 6.0, -8.0), 30.0, 0.4, Color(1.0, 0.92, 0.8))
 
 
 func _palm(base: Vector3) -> void:
@@ -1019,7 +1044,7 @@ func tick(dt: float, occupied: Dictionary) -> void:
 		var n: Node3D = car.node
 		n.position.x += float(car.speed) * dt
 		var ox := float(X[0])
-		if n.position.x > ox + 42.0: n.position.x = ox - 42.0
-		elif n.position.x < ox - 42.0: n.position.x = ox + 42.0
+		if n.position.x > ox + TRAFFIC_RUN: n.position.x = ox - TRAFFIC_RUN
+		elif n.position.x < ox - TRAFFIC_RUN: n.position.x = ox + TRAFFIC_RUN
 	for f in flames:
 		(f.light as OmniLight3D).light_energy = float(f.base) * (0.85 + 0.15 * sin(_t * 13.0) + 0.1 * sin(_t * 7.3))
