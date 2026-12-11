@@ -290,6 +290,7 @@ func _build_collision() -> void:
 		sim._wall_side(r[0], r[3], r[2], r[3], "s" in d)
 		sim._wall_side(r[0], r[1], r[0], r[3], "w" in d)
 		sim._wall_side(r[2], r[1], r[2], r[3], "e" in d)
+	for l in OfficeFloors.LEVELS: sim.walls.append_array(OfficeFloors.stair_walls(l))
 	unseen = OfficeFloors.vehicle_walls()
 	sim.walls.append_array(unseen)
 	for d in decor:
@@ -375,6 +376,22 @@ func _oriented(d: Dictionary) -> Dictionary:
 	return out
 
 
+## A floor slab over `area` (y from y0 to y1) with the stairwell's opening cut out of it, if any.
+func _holed_floor(area: Rect2, y0: float, y1: float, m: Material, hole: Rect2) -> void:
+	var parts: Array = [area]
+	if hole.has_area() and area.intersects(hole):
+		var h := area.intersection(hole)
+		parts = [Rect2(area.position.x, area.position.y, area.size.x, h.position.y - area.position.y),         # north of it
+			Rect2(area.position.x, h.end.y, area.size.x, area.end.y - h.end.y),                                    # south
+			Rect2(area.position.x, h.position.y, h.position.x - area.position.x, h.size.y),                        # west
+			Rect2(h.end.x, h.position.y, area.end.x - h.end.x, h.size.y)]                                          # east
+	for r in parts:
+		var rr: Rect2 = r
+		if rr.size.x <= 0.001 or rr.size.y <= 0.001: continue
+		var mi := mg._box(Vector3(rr.size.x, y1 - y0, rr.size.y), m, V(rr.get_center(), (y0 + y1) / 2.0))
+		mi.set_meta("floor", true)     # (the photo textures are laid in world space: the cut doesn't show)
+
+
 func _seat_face(p: Vector2, fwd: Vector2) -> Vector2:
 	# face the nearest table or desk; a chair on its own faces the way it points
 	var best := INF; var face := fwd
@@ -392,13 +409,14 @@ func _build_world() -> void:
 	OfficeLook.light(world, INK)     # sky ambient, soft sun shadows, AgX (office_look.gd)
 	for l in OfficeFloors.LEVELS:
 		var g: Array = OfficeFloors.GROUND[l]
-		mg._box(Vector3(62, 0.1, 42), mg._tex_mat(g[0], g[1], g[2]), Vector3(float(OfficeFloors.X[l]), -0.05, 0))
+		var ox := float(OfficeFloors.X[l])
+		_holed_floor(Rect2(ox - 31, -21, 62, 42), -0.1, 0.0, mg._tex_mat(g[0], g[1], g[2]), OfficeFloors.stair_hole(l))
 	for rm in all_rooms():
 		var r: Array = rm.r
 		var c := Vector2((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
 		if OfficeFloors.FLOOR.has(rm.id):
 			var f: Array = OfficeFloors.FLOOR[rm.id]
-			mg._box(Vector3(r[2] - r[0], 0.02, r[3] - r[1]), mg._tex_mat(f[0], f[1], f[2]), V(c, 0.01))
+			_holed_floor(Rect2(r[0], r[1], r[2] - r[0], r[3] - r[1]), 0.0, 0.02, mg._tex_mat(f[0], f[1], f[2]), OfficeFloors.stair_hole(OfficeFloors.level_of(c.x)))
 		var l := Label3D.new()
 		l.text = ROOM_NAMES.get(rm.id, String(rm.id).to_upper()); l.font = font; l.font_size = 120; l.outline_size = 0
 		l.modulate = Color(1, 1, 1, 0.12); l.rotation.x = -PI / 2; l.pixel_size = 0.01; l.position = V(c, 0.045)
@@ -1177,12 +1195,13 @@ func _open_picker(kind: String) -> void:
 
 
 ## Go to another level: out of the lift (or off the stairs) in its lobby.
-func _travel(to_level: int, via: String) -> void:
+func _travel(to_level: int, via: String, at := Vector2.INF) -> void:
 	if picker != null: picker.visible = false
 	if to_level == level: return
 	if my_act != "": _stand_up()
-	var out := OfficeFloors.lobby(to_level, OfficeFloors.LIFT_OUT if via == "lift" else OfficeFloors.STAIRS_OUT)
+	var out := at if at != Vector2.INF else OfficeFloors.lobby(to_level, OfficeFloors.LIFT_OUT if via == "lift" else OfficeFloors.STAIRS_OUT)
 	my_pos = out; my_dir = Vector2(-1, 0); target = Vector2.INF; pending = ""
+	if fpp: look_yaw = atan2(-my_dir.x, -my_dir.y); look_pitch = -0.05     # first person: look the way you come out
 	level = to_level; floors.show_level(level)
 	cam.position = Vector3.ZERO      # the camera jumps with you
 	fade.color = Color(INK, 1.0)
@@ -1474,7 +1493,9 @@ func _move(dt: float) -> void:
 
 
 ## Walking: keys, or towards where you clicked.
+var _stairs_cool := 0.0
 func _walk(dt: float) -> void:
+	_stairs_cool -= dt
 	var mv := _view_keys(_keys())
 	if picker != null and picker.visible: mv = Vector2.ZERO
 	if mv != Vector2.ZERO:
@@ -1503,6 +1524,9 @@ func _walk(dt: float) -> void:
 		my_dir = mv
 		var step := mv * (RUN if running else WALK) * minf(dt, 0.05)     # a slow frame mustn't jump into a wall
 		var np := my_pos + step
+		var exit := OfficeFloors.stairs_exit(np, step)
+		if not exit.is_empty() and _stairs_cool <= 0.0:      # off the end of a landing: the next level
+			_travel(int(exit[0]), "stairs", exit[1]); _stairs_cool = 1.0; return
 		if _blocked(my_pos) and room_at(np) == room_at(my_pos): my_pos = np   # caught in furniture: let them walk out
 		elif not _blocked(np): my_pos = np
 		elif not _blocked(my_pos + Vector2(step.x, 0)): my_pos += Vector2(step.x, 0)
@@ -1616,7 +1640,7 @@ func _process(dt: float) -> void:
 	if demo: _demo_tick(dt)
 	_anim_t += dt
 	var my_place := _act_place(my_act)
-	my_rig.position = V(my_pos, my_place[2] if my_place.size() > 2 else 0.0)
+	my_rig.position = V(my_pos, my_place[2] if my_place.size() > 2 else OfficeFloors.stair_y(my_pos))
 	my_rig.rotation.y = lerp_angle(my_rig.rotation.y, atan2(my_dir.x, my_dir.y), clampf(dt * 12.0, 0.0, 1.0))
 	var C: Dictionary = my_rig.get_meta("C")
 	var running := Input.is_physical_key_pressed(KEY_SHIFT) or (target != Vector2.INF and my_pos.distance_to(target) > 8.0)
@@ -1626,7 +1650,7 @@ func _process(dt: float) -> void:
 	var my_up := maxf(float(ride[1]), 0.0)
 	_animate(my_rig, C, my_clip, float(ride[2]) if ride.size() > 2 and float(ride[2]) >= 0.0 else (my_act_t if my_act != "" else _anim_t))
 	_hold(my_rig, "" if my_moving else _held_kind(my_act))
-	my_tag.position = V(my_pos, 2.35 * float(C.get("scale", 1.0)) + float(ride[1]) + (0.9 if my_act.begins_with("drive:") else 0.0))
+	my_tag.position = V(my_pos, 2.35 * float(C.get("scale", 1.0)) + float(ride[1]) + (0.9 if my_act.begins_with("drive:") else 0.0) + OfficeFloors.stair_y(my_pos))
 	my_tag.visible = float(ride[1]) > -3.0
 	party.tick(dt)
 	if my_dress != null:
@@ -1646,7 +1670,7 @@ func _process(dt: float) -> void:
 		if place.size() >= 2 and not moving:
 			rig.position = V(place[0], place[2] if place.size() > 2 else 0.0); dir = place[1]
 		else:
-			rig.position = V(pos)
+			rig.position = V(pos, OfficeFloors.stair_y(pos))
 		rig.rotation.y = lerp_angle(rig.rotation.y, atan2(dir.x, dir.y), clampf(dt * 10.0, 0.0, 1.0))
 		v.t += dt; v.act_t += dt
 		var talking: bool = float(v.talk) > 0.08
@@ -1656,7 +1680,7 @@ func _process(dt: float) -> void:
 		_animate(rig, v.C, clip, float(their[2]) if their.size() > 2 and float(their[2]) >= 0.0 else (v.act_t if String(v.act) != "" else v.t))
 		_hold(rig, "" if moving else _held_kind(String(v.act)))
 		var tag: Label3D = v.tag
-		tag.position = Vector3(rig.position.x, (2.05 if fpp else 2.35) * float(v.C.get("scale", 1.0)) + maxf(float(their[1]), 0.0) + (0.9 if String(v.act).begins_with("drive:") else 0.0), rig.position.z)
+		tag.position = Vector3(rig.position.x, (2.05 if fpp else 2.35) * float(v.C.get("scale", 1.0)) + maxf(float(their[1]), 0.0) + (0.9 if String(v.act).begins_with("drive:") else 0.0) + OfficeFloors.stair_y(pos), rig.position.z)
 		tag.visible = float(their[1]) > -3.0
 		if v.dress != null:
 			(v.dress as Node3D).position = rig.position; (v.dress as Node3D).rotation.y = rig.rotation.y
@@ -1680,7 +1704,7 @@ func _process(dt: float) -> void:
 		_fpp_camera(dt, C, my_up); return
 	# the camera follows you smoothly at a fixed angle: it never turns, so walking sideways can't make it swing
 	var off := Vector3(0, 11.0, 7.5) * zoom
-	var want := V(my_pos, my_up * 0.7) + off
+	var want := V(my_pos, my_up * 0.7 + OfficeFloors.stair_y(my_pos) * 0.8) + off
 	if cam.position == Vector3.ZERO or cam.position.distance_to(want) > 30.0: cam.position = want    # arriving, or another level
 	else: cam.position = cam.position.lerp(want, 1.0 - exp(-dt * 8.0))
 	cam.look_at(cam.position - off + Vector3(0, 0.8, 0), Vector3.UP)
@@ -1714,7 +1738,7 @@ func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
 		if my_rig.has_method("hide_head"):
 			my_rig.call("hide_head", true); eye = my_rig.call("eye_point")
 		# the head bobs with every step: keep the height steady (eased), the rest follows the head
-		var want_y := eye.y if not my_moving else my_rig.position.y + (1.12 if seated else 1.62) * scale + up
+		var want_y := eye.y if not my_moving else my_rig.position.y + (1.12 if seated else 1.62) * scale + up     # rig y has the stairs in it
 		_eye_y = want_y if absf(_eye_y - want_y) > 0.6 else lerpf(_eye_y, want_y, clampf(dt * 10.0, 0.0, 1.0))
 		# at the eyes (a hand raised to the mouth is in view); looking down, further forward, as real eyes
 		# are ahead of the neck: you see your chest, legs and feet, not the top of your collar

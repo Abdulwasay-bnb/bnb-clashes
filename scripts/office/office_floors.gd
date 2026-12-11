@@ -5,8 +5,9 @@ extends RefCounted
 ## The company has the 3rd floor (Sales and Management), the 4th floor (Development and every other
 ## department), rooftop access and the parking by the road. Each level is its own area of the map,
 ## side by side X apart (far enough that you never see or hear another level), and every level has
-## the same lift lobby: lifts and stairs on its east wall. Take the lift to any level, or the stairs
-## one level up or down (the 1st and 2nd floors aren't ours, so the stairs skip them).
+## the same lift lobby: lifts on its east wall and a stairwell in its south-east corner. Take the
+## lift to any level, or walk the stairs one level up or down (the 1st and 2nd floors aren't ours,
+## so the stairs skip them).
 ##
 ## Rooms are in map coordinates. The hub (employees/office.py FIXED_ROOMS, ROOM_CENTRES, FLOOR_X)
 ## must match them.
@@ -21,8 +22,20 @@ const OPEN := [0, 5]                             # outdoors: a railing round the
 ## ground floor it's at the back of the building on the right, next to the banks.
 const LIFT := Vector2(6.8, 15.0)
 const LIFT_OUT := Vector2(5.4, 15.0)
-const STAIRS := Vector2(4.4, 18.9)
-const STAIRS_OUT := Vector2(3.4, 17.6)
+const STAIRS_OUT := Vector2(2.6, 17.85)      # where the lift picker's "stairs" leaves you: at the top of the flight down
+## The stairwell (local lobby coordinates): a flight up along the south wall to a landing, and beside
+## it a flight down through an opening in the floor to a landing below. Walking off the far (east)
+## end of a landing takes you to the next level, onto the other flight's landing there. The ground
+## floor only has the flight up and the rooftop only the flight down.
+const STEP_N := 8
+const RISE := 0.17                           # 8 x 0.17: the landings are 1.36 m up / down
+const RUN := 0.3
+const FLIGHT_X := 3.4                        # the first step (west end)
+const LAND_X := 8.0                          # the landings run to the east wall
+const UP_Z := Vector2(18.6, 19.8)            # the flight up (z from, to)
+const DOWN_Z := Vector2(17.25, 18.45)        # the flight down
+const UP_ARRIVE := Vector2(6.7, 19.2)        # coming down from above: on the landing of the flight up
+const DOWN_ARRIVE := Vector2(6.7, 17.85)     # coming up from below: on the landing of the flight down
 const LOBBY_SHIFT := {0: Vector2(16.0, -32.0)}
 ## The rooftop jump: by the railing on the sunset lounge's west edge (a shortcut down to the parking).
 const JUMP := Vector2(210.2, 12.0)
@@ -146,6 +159,55 @@ static func stairs_to(level: int) -> Array:
 	var out := []
 	if i > 0: out.append(LEVELS[i - 1])
 	if i < LEVELS.size() - 1: out.append(LEVELS[i + 1])
+	return out
+
+
+static func has_up(level: int) -> bool:
+	return LEVELS.find(level) < LEVELS.size() - 1
+
+
+static func has_down(level: int) -> bool:
+	return LEVELS.find(level) > 0
+
+
+## How high the floor is at p: up the flight up, down the flight down, else 0.
+static func stair_y(p: Vector2) -> float:
+	var l := level_of(p.x)
+	var q := p - lobby(l, Vector2.ZERO)
+	if q.x < FLIGHT_X or q.x > LAND_X: return 0.0
+	var h := clampf((q.x - FLIGHT_X) / (STEP_N * RUN), 0.0, 1.0) * STEP_N * RISE
+	if has_up(l) and q.y >= UP_Z.x and q.y <= UP_Z.y: return h
+	if has_down(l) and q.y >= DOWN_Z.x and q.y <= DOWN_Z.y: return -h
+	return 0.0
+
+
+## Walking on (east) off the end of a landing: [the level you get to, where you arrive] or [].
+static func stairs_exit(p: Vector2, step: Vector2) -> Array:
+	if step.x <= 0.0: return []
+	var l := level_of(p.x)
+	var q := p - lobby(l, Vector2.ZERO)
+	if q.x < LAND_X - 0.75: return []
+	var i := LEVELS.find(l)
+	if has_up(l) and q.y >= UP_Z.x and q.y <= UP_Z.y: return [LEVELS[i + 1], lobby(LEVELS[i + 1], DOWN_ARRIVE)]
+	if has_down(l) and q.y >= DOWN_Z.x and q.y <= DOWN_Z.y: return [LEVELS[i - 1], lobby(LEVELS[i - 1], UP_ARRIVE)]
+	return []
+
+
+## The floor opening over the flight down (map coordinates), or an empty rect.
+static func stair_hole(level: int) -> Rect2:
+	if not has_down(level): return Rect2()
+	var a := lobby(level, Vector2(FLIGHT_X, DOWN_Z.x))
+	return Rect2(a, Vector2(LAND_X - FLIGHT_X, DOWN_Z.y - DOWN_Z.x))
+
+
+## The stairwell's walls: between the two flights, and a balustrade round the opening.
+static func stair_walls(level: int) -> Array:
+	var out := []
+	var a := lobby(level, Vector2(FLIGHT_X, DOWN_Z.y))
+	out.append(Rect2(a, Vector2(LAND_X - FLIGHT_X, UP_Z.x - DOWN_Z.y)))
+	if has_down(level):
+		var b := lobby(level, Vector2(FLIGHT_X, DOWN_Z.x - 0.15))
+		out.append(Rect2(b, Vector2(LAND_X - FLIGHT_X, 0.15)))
 	return out
 
 
@@ -324,8 +386,6 @@ static func stations() -> Array:
 		# hit: clicking anywhere on the lift doors / the flight of stairs uses them, not only the spot in front
 		out.append({p = lobby(l, LIFT), face = Vector2(1, 0), kind = "lift", name = "Take the lift", solo = false, game = "", level = l,
 			hit = lobby(l, Vector2(7.4, 15.0)), hit_r = 1.6})
-		out.append({p = lobby(l, STAIRS), face = Vector2(1, 0), kind = "stairs", name = "Take the stairs", solo = false, game = "", level = l,
-			hit = lobby(l, Vector2(6.2, 18.9)), hit_r = 1.7})
 	for x in [93.8, 96.2]:
 		out.append({p = Vector2(x, -18.15), face = Vector2(0, -1), kind = "tea", name = "Have some tea", solo = true, game = ""})
 	out.append({p = Vector2(115.5, -5.6), face = Vector2(0, 1), kind = "present", name = "Present", solo = true, game = ""})
@@ -426,18 +486,79 @@ func _lobby(level: int) -> void:
 	mg._box(Vector3(0.05, 0.07, 0.07), mg._mat(CYAN, 0.3, 2.5), L.call(7.62, 15.0, 1.12))
 	var lift_sign := _label("LIFTS", 44, L.call(7.6, 15.0, 2.85), CYAN.lightened(0.3), 0.007, 8)
 	lift_sign.rotation.y = -PI / 2
-	# the stairs: a flight going up into the south-east corner, with a rail
-	var sp := lobby(level, Vector2(6.4, 18.9))
-	mg._decor({m = "stairs", p = [sp.x, sp.y], r = 270, s = [2.4, 1.5, 1.6], block = true})
-	mg._box(Vector3(2.4, 0.06, 0.06), frame, L.call(6.4, 18.1, 1.1))
-	var st := _label("STAIRS  ·  " + _stairs_text(level), 36, L.call(6.0, 18.2, 2.2), Color(1, 1, 1, 0.9), 0.006, 8)
-	st.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_stairwell(level, L)
 	# which level this is, big on the floor by the lifts
 	var big := _label(String(NAMES[level]).to_upper(), 110, L.call(1.5, 15.0, 0.05), Color(1, 1, 1, 0.16), 0.01, 0)
 	big.rotation.x = -PI / 2
 	if level != 4:     # the BNB mark in every lobby (the 4th floor's reception has its own)
 		main._sprite("res://assets/brand/bnb_mark_trim.png", 1.6, L.call(-4.0, 15.5, 0.06), true, 0.6)
 	light(L.call(0.0, 16.0, 3.0), 10.0, 0.8)
+
+
+## The stairwell: stone steps with dark nosings, a wall between the flights topped with a steel rail,
+## a glass balustrade round the opening, and the next flight up rising into the ceiling over it.
+func _stairwell(level: int, L: Callable) -> void:
+	var stone := mg._mat(Color(0.8, 0.79, 0.77), 0.7)
+	var nose := mg._mat(Color(0.18, 0.18, 0.2), 0.5)
+	var wallm := mg._mat(Color(0.9, 0.89, 0.87), 0.9)
+	var steel := mg._mat(Color(0.7, 0.72, 0.75), 0.25); steel.metallic = 0.8
+	var i := LEVELS.find(level)
+	var deep := -STEP_N * RISE - 0.15
+	if has_up(level):
+		var wz := UP_Z.y - UP_Z.x; var cz := (UP_Z.x + UP_Z.y) / 2.0
+		for k in STEP_N:
+			var top := (k + 1) * RISE
+			mg._box(Vector3(RUN, top, wz), stone, L.call(FLIGHT_X + RUN * (k + 0.5), cz, top / 2.0))
+			mg._box(Vector3(0.04, 0.02, wz), nose, L.call(FLIGHT_X + RUN * k + 0.02, cz, top + 0.005))
+		var land_x0 := FLIGHT_X + STEP_N * RUN
+		mg._box(Vector3(LAND_X - land_x0, STEP_N * RISE, wz), stone, L.call((land_x0 + LAND_X) / 2.0, cz, STEP_N * RISE / 2.0))
+		var up := _label("UP TO " + String(NAMES[LEVELS[i + 1]]).to_upper(), 22, L.call(FLIGHT_X - 0.05, cz, 2.0), Color(1, 1, 1, 0.92), 0.005, 8)
+		up.rotation.y = -PI / 2
+	if has_down(level):
+		var wz2 := DOWN_Z.y - DOWN_Z.x; var cz2 := (DOWN_Z.x + DOWN_Z.y) / 2.0
+		for k in STEP_N:
+			var top2 := -(k + 1) * RISE
+			mg._box(Vector3(RUN, top2 - deep, wz2), stone, L.call(FLIGHT_X + RUN * (k + 0.5), cz2, (top2 + deep) / 2.0))
+			mg._box(Vector3(0.04, 0.02, wz2), nose, L.call(FLIGHT_X + RUN * k + 0.02, cz2, top2 + 0.005))
+		var lx0 := FLIGHT_X + STEP_N * RUN
+		mg._box(Vector3(LAND_X - lx0, 0.15, wz2), stone, L.call((lx0 + LAND_X) / 2.0, cz2, -STEP_N * RISE - 0.075))
+		# the pit's sides (the opening is cut out of the floor: OfficeMain._build_world)
+		mg._box(Vector3(LAND_X - FLIGHT_X, -deep, 0.12), wallm, L.call((FLIGHT_X + LAND_X) / 2.0, DOWN_Z.x - 0.06, deep / 2.0))
+		mg._box(Vector3(0.12, -deep, wz2), wallm, L.call(LAND_X - 0.06, cz2, deep / 2.0))
+		# a glass balustrade round the opening, steel top rail
+		var glass := mg._mat(Color(0.8, 0.9, 0.95), 0.05)
+		glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA; glass.albedo_color.a = 0.22
+		var gl := mg._box(Vector3(LAND_X - FLIGHT_X, 1.0, 0.03), glass, L.call((FLIGHT_X + LAND_X) / 2.0, DOWN_Z.x - 0.1, 0.5))
+		gl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mg._box(Vector3(LAND_X - FLIGHT_X, 0.05, 0.06), steel, L.call((FLIGHT_X + LAND_X) / 2.0, DOWN_Z.x - 0.1, 1.02))
+		var dn := _label("DOWN TO " + String(NAMES[LEVELS[i - 1]]).to_upper(), 22, L.call(FLIGHT_X - 0.05, cz2, 1.35), Color(1, 1, 1, 0.92), 0.005, 8)
+		dn.rotation.y = -PI / 2
+		light(L.call(6.8, cz2, -0.4), 4.0, 0.7)
+	# the wall between the flights, stepping up with the flight up (down to the pit's floor on the
+	# other side), a steel handrail along its top
+	var mz := (DOWN_Z.y + UP_Z.x) / 2.0; var tz := UP_Z.x - DOWN_Z.y
+	var bottom := deep if has_down(level) else 0.0
+	for k in STEP_N + 1:
+		var x0 := FLIGHT_X + RUN * k
+		var x1 := LAND_X if k == STEP_N else x0 + RUN
+		var surf := minf(k + 1, STEP_N) * RISE if has_up(level) else 0.0
+		var top := surf + 0.95
+		mg._box(Vector3(x1 - x0, top - bottom, tz), wallm, L.call((x0 + x1) / 2.0, mz, (top + bottom) / 2.0))
+	if has_up(level):
+		var rail := mg._box(Vector3(STEP_N * RUN * 1.18, 0.05, 0.06), steel, L.call(FLIGHT_X + STEP_N * RUN / 2.0, UP_Z.x + 0.08, STEP_N * RISE / 2.0 + 0.95))
+		rail.rotation.z = atan2(RISE, RUN)
+		# the next flight up, rising into the ceiling over the opening (first person only: it would hide
+		# the stairwell from the camera above)
+		if not (level in OPEN):
+			var shell: Node3D = main.fpp_shell
+			var wz3 := DOWN_Z.y - DOWN_Z.x; var cz3 := (DOWN_Z.x + DOWN_Z.y) / 2.0
+			var lx := FLIGHT_X + STEP_N * RUN
+			mg._box(Vector3(LAND_X - lx, 0.18, wz3), stone, L.call((lx + LAND_X) / 2.0, cz3, STEP_N * RISE - 0.09), shell)
+			for k in STEP_N + 2:
+				var top3 := STEP_N * RISE + (k + 1) * RISE
+				var xs := lx - RUN * (k + 1)
+				mg._box(Vector3(RUN, 0.3, wz3), stone, L.call(xs + RUN / 2.0, cz3, top3 - 0.15), shell)
+	_label("STAIRS", 40, L.call(FLIGHT_X + 1.2, (DOWN_Z.x + UP_Z.y) / 2.0, 2.75), Color(1, 1, 1, 0.9), 0.006, 8).billboard = BaseMaterial3D.BILLBOARD_ENABLED
 
 
 func _stairs_text(level: int) -> String:
