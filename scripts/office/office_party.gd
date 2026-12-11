@@ -106,14 +106,14 @@ func build(party: Array) -> void:
 	# parking: the ground lobby, a banner over the building's front, bunting along the shop fronts,
 	# balloons on the railing and by the entrance
 	_lobby(0, text)
-	_banner(text, Vector3(-104.0, 3.9, -11.7))
-	_bunting(Vector3(-150.0, 3.25, -11.6), Vector3(-113.0, 3.25, -11.6))
-	_bunting(Vector3(-95.6, 3.25, -11.6), Vector3(-90.4, 3.25, -11.6))
-	for x in [-146.0, -134.0, -122.0, -110.0, -98.0]:
+	_banner(text, Vector3(OfficeFloors.PX + 16.0, 3.9, -11.7))
+	_bunting(Vector3(OfficeFloors.PX - 30.0, 3.25, -11.6), Vector3(OfficeFloors.PX + 7.0, 3.25, -11.6))
+	_bunting(Vector3(OfficeFloors.PX + 24.4, 3.25, -11.6), Vector3(OfficeFloors.PX + 29.6, 3.25, -11.6))
+	for x in [OfficeFloors.PX - 26.0, OfficeFloors.PX - 14.0, OfficeFloors.PX - 2.0, OfficeFloors.PX + 10.0, OfficeFloors.PX + 22.0]:
 		_bunch(Vector2(x, 7.6), 4)
-	for p in [Vector2(-111.4, -11.0), Vector2(-96.6, -11.0)]:
+	for p in [Vector2(OfficeFloors.PX + 8.6, -11.0), Vector2(OfficeFloors.PX + 23.4, -11.0)]:
 		_bunch(p, 5)
-	_confetti_floor(Rect2(-130.0, -2.0, 36.0, 9.0), 220)
+	_confetti_floor(Rect2(OfficeFloors.PX - 10.0, -2.0, 36.0, 9.0), 220)
 
 
 ## A level's lift lobby (OfficeFloors.lobby): the banner on its back wall, bunting, balloons in the corners.

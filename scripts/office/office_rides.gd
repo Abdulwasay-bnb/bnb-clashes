@@ -5,7 +5,8 @@ extends RefCounted
 ##
 ## Driving: stand at the back of a parked car (or bike) and press E. W / S (or up / down) drive and
 ## reverse, A / D steer; a click or tap drives towards that spot. You can drive round the parking and,
-## through the gate at its east end, along the service road. E again
+## through the gate at its east end, out onto the service road and anywhere in the city round the office
+## (OfficeCity: the real roads of DHA Rahbar). E again
 ## parks it back in its bay and you get out. Your act is "drive:N" (N = OfficeFloors.vehicles() index),
 ## so everyone sees you driving it and the bay standing empty.
 ##
@@ -17,19 +18,19 @@ extends RefCounted
 ## out of sight), then "flop" (you land flat on the parking, cartoon stars round your head), then
 ## "getup" (you're back on the roof by the pad, getting up). Nobody gets hurt: it's a cartoon flop.
 
-const CAR_MAX := 9.0
-const BIKE_MAX := 7.5
+const CAR_MAX := 22.0       # ~80 km/h out on the boulevard
+const BIKE_MAX := 17.0
 const REVERSE_MAX := 3.5
-const AREA := Rect2(-150.0, -6.0, 60.0, 14.0)      # the parking
-const LANE := Rect2(-150.0, 8.35, 60.0, 3.85)       # the service road in front of it (to the median's kerb)
-const GATE := Vector2(-97.0, -90.5)                 # the gap in the railing between them (x from, to)
+const AREA := Rect2(OfficeFloors.PX - 30.0, -6.0, 60.0, 14.0)      # the parking
+const LANE := Rect2(OfficeFloors.PX - 30.0, 8.35, 60.0, 3.85)       # the service road in front of it (to the median's kerb)
+const GATE := Vector2(OfficeFloors.PX + 23.0, OfficeFloors.PX + 29.5)                 # the gap in the railing between them (x from, to)
 const JUMP_T := 2.4
 const CHUTE_T := 3.4
 const CHUTE_FROM := 14.0                            # how high over the parking you come in
-const LAND := Vector2(-108.0, 2.0)                  # where you land: the open lane in the middle
+const LAND := Vector2(OfficeFloors.PX + 12.0, 2.0)                  # where you land: the open lane in the middle
 const LEAP_T := 2.0
 const FLOP_T := 4.2
-const FLOP_AT := Vector2(-113.0, 3.0)               # where the leap ends up, beside the parachute landing
+const FLOP_AT := Vector2(OfficeFloors.PX + 7.0, 3.0)               # where the leap ends up, beside the parachute landing
 const FALL_FROM := 12.0
 
 var main
@@ -67,14 +68,20 @@ static func airborne(act: String) -> bool:
 
 
 # ---------------------------------------------------------------- driving
-## Can a vehicle stand at p heading h? Inside the parking, clear of the other parked ones.
+## Can a vehicle stand at p heading h? In the parking clear of the other parked ones, or out past its
+## railing anywhere the city has no house, plaza or canal.
 func ok(p: Vector2, h: Vector2, i: int, driven: Dictionary) -> bool:
 	var car := is_car(i)
 	var half := 1.25 if car else 0.55
 	var r := 0.85 if car else 0.32
 	var vs := OfficeFloors.vehicles()
+	var gate := Rect2(GATE.x, AREA.position.y, GATE.y - GATE.x, LANE.end.y - AREA.position.y)
 	for q in [p + h * half, p - h * half, p]:
-		if not (_inside(q, r, AREA) or _inside(q, r, LANE) or _inside(q, r, Rect2(GATE.x, AREA.position.y, GATE.y - GATE.x, LANE.end.y - AREA.position.y))): return false
+		var plot: bool = q.y < AREA.end.y + r and q.x > AREA.position.x - 1.5 - r and q.x < AREA.end.x + 1.5 + r     # the parking, the footpath, the building
+		if not plot:
+			if main.sim.blocked(q, r): return false
+			continue
+		if not (_inside(q, r, AREA) or _inside(q, r, LANE) or _inside(q, r, gate)): return false
 		for j in vs.size():
 			if j == i or driven.has(j): continue
 			if not car and String(vs[j].kind) == "bike": continue     # a bike squeezes past the parked bikes

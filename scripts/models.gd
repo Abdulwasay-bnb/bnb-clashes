@@ -226,7 +226,7 @@ static func _outfit(kind: String, pal: Array, hair: Dictionary, female: bool, va
 	# men's shirt texture has a dark vest painted in: repaint it solid when the outfit needs a plain top
 	var S := func(c: Color, bright := 0.75) -> Dictionary: return {c = Color.WHITE, sat = 0.0, bright = bright, pat = {kind = "solid", a = c}}
 	var dark := Color(0.12, 0.11, 0.14)
-	var tint := {"Hair": hair, "Tie": "hide"}
+	var tint := {"Hair": hair, "Tie": "hide", "_outfit": kind}   # _outfit: which real clothes (vrm_rig.gd)
 	var acc: Array = []
 	match kind:
 		"all_black":

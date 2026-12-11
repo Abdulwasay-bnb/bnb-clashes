@@ -29,7 +29,17 @@ const REAL_SKIN := Color(0.8, 0.62, 0.5)
 ## follows them, the legs keep the steady standing pose, so nobody looks half crouched into the floor.
 const UPPER_BODY_CLIPS := ["in_drinking", "in_phone", "in_tablet", "in_thinking", "in_point", "in_shrug", "in_clap", "in_wave", "in_laughing"]
 const LEG_BONES := ["hips", "leftUpperLeg", "leftLowerLeg", "leftFoot", "leftToes", "rightUpperLeg", "rightLowerLeg", "rightFoot", "rightToes"]
-const REAL_SKIP := ["shalwar", "sleeves", "dupatta", "coat", "apron", "hood", "shoulders", "kneepads", "muscles", "langoot", "langoot_band", "fur_arms"]
+const REAL_SKIP := ["shalwar", "sleeves", "dupatta", "coat", "apron", "hood", "shoulders", "kneepads", "muscles", "langoot", "langoot_band", "fur_arms",
+	# the cartoon suit's tubes and wool puffs: on the realistic bodies the onesie (Wear_onesie) is the suit
+	"suit_body", "suit_arms", "suit_legs", "wool_body", "sheep_fleece", "snake_belly", "banana_skirt", "banana_petals", "banana_tips", "banana_spots",
+	"bull_snout", "nose_ring"]      # (the bull's snout sat on the hood over the cartoon face; on a real face it floats)
+## Costume parts that cover the head: no hair (or beard and glasses) of their own shows under them.
+const HEAD_COVER := ["kig_hood", "lion_mane", "banana_crown", "phone2_hood", "vape2_hat", "smoke_head", "bun_top", "wool_head", "snake_hood",
+	"cricket_helmet", "goat_head", "snake_skull", "sheep_head"]
+## Creature heads built round the whole head: the person's own face is hidden inside them.
+const FULL_HEAD := ["goat_head", "snake_skull", "sheep_head"]
+## Costumes worn as a full-body suit (the onesie): mascots and creature hybrids.
+const SUIT_MARK := ["suit_arms", "suit_legs", "snake_skull", "sheep_head", "banana_crown"]
 
 var proxy: ToonRig
 var model: Node3D
@@ -47,6 +57,9 @@ var foot_rest := {}               # bone -> rest height
 var real_hair := ""                # realistic bodies: the haircut shown ("" = none, under a hijab)
 var real_body := ""                # realistic bodies: the body shape ("" = the base build)
 var real_extras := {}              # realistic bodies: which of beard / mustache / glasses they wear
+var real_hide_face := false         # realistic bodies: inside a creature head (FULL_HEAD)
+var real_wear := ""                # realistic bodies: the outfit shown (meshes "Wear_<id>_Tops/Bottoms")
+var real_layers := {}              # realistic bodies: a hijab over it
 var ground_off := 0.0             # realistic bodies: their shoe soles reach a little below the ankle bones' floor
 var arm_axis := {}                # limb -> rest hinge axis
 var accent := Color.WHITE
@@ -100,18 +113,16 @@ func build(C: Dictionary) -> void:
 		ground_off = 0.017
 		tint = tint.duplicate(true)
 		var cut: Array = acc.filter(func(a): return String(a[0]).begins_with("hair_"))
-		# real clothes are coloured instead; the cartoon garment shells don't fit a real body
-		# their colours go onto the real shirt and trousers
-		for a in acc:
-			var to: String = {"kameez": "Tops", "sleeves": "Tops", "coat": "Tops", "shalwar": "Bottoms"}.get(String(a[0]), "")
-			if to != "":
-				tint[to] = {c = Color.WHITE, sat = 0.0, bright = 0.75, pat = {kind = "solid", a = (a[1] as Color)}}
+		_real_outfit(file.ends_with("female.vrm"), tint, acc, String(C.get("person", {}).get("id", C.get("id", ""))))
 		# the realistic bodies carry their own beard, moustache and glasses, fitted to the face
 		real_extras = {}
+		var head_cover := acc.any(func(a): return a[0] in HEAD_COVER)
+		real_hide_face = acc.any(func(a): return a[0] in FULL_HEAD)
 		for k in ["beard", "mustache", "glasses"]:
-			if acc.any(func(a): return a[0] == k): real_extras[k] = true
-		acc = acc.filter(func(a): return not String(a[0]).begins_with("hair_") and not a[0] in REAL_SKIP and not a[0] in ["beard", "mustache", "glasses"])
-		var covered := acc.any(func(a): return a[0] == "hijab")
+			if acc.any(func(a): return a[0] == k) and not head_cover: real_extras[k] = true
+		acc = acc.filter(func(a): return not String(a[0]).begins_with("hair_") and not a[0] in REAL_SKIP and not a[0] in ["beard", "mustache", "glasses", "kameez"])
+		var covered := real_layers.has("hijab") or head_cover
+		acc = acc.filter(func(a): return a[0] != "hijab")
 		real_hair = "" if covered else String(REAL_HAIR["female" if file.ends_with("female.vrm") else "male"].get(String(cut[0][0]) if cut.size() > 0 else "", ""))
 		if real_hair == "" and not covered: real_hair = "long01" if file.ends_with("female.vrm") else "short02"
 		var person0: Dictionary = C.get("person", {})
@@ -145,13 +156,61 @@ func build(C: Dictionary) -> void:
 	scale = Vector3.ONE * float(C.scale)
 
 
-## Realistic bodies: show just their haircut and give them their build.
+## Realistic bodies: which of the real outfits they wear (real_wear, real_layers) and its colours, from
+## the cartoon outfit (models.gd _outfit: the tints, and garment accessories like kameez and hijab).
+## The real clothes' textures are grey with an average of 0.75, so a colour c shows as c at bright 1.33.
+func _real_outfit(female: bool, tint: Dictionary, acc: Array, who: String) -> void:
+	var kind := String(tint.get("_outfit", ""))
+	var has := {}
+	for a in acc: has[String(a[0])] = a[1]
+	real_layers = {}
+	if has.has("hijab"):
+		real_layers["hijab"] = true
+		tint["Hijab"] = _real_tint(has.hijab)
+	var pick := hash(who + "wear")
+	if SUIT_MARK.any(func(k): return has.has(k)):     # a mascot or creature: the onesie, in the suit's fur / scales / wool
+		real_wear = "onesie"
+		for k in ["Tops", "Bottoms"]:
+			if tint.has(k) and not tint[k] is String: tint[k] = _real_tint(tint[k])
+		return
+	if has.has("kameez"): real_wear = "kameez" if female else "kurta"
+	elif kind in ["formal", "ceo"] or (tint.get("Tie") != null and not tint.Tie is String): real_wear = "blouse" if female else "suit"
+	elif has.has("coat"): real_wear = "blouse" if female else "jacket"
+	elif kind in ["smart", "staff", "formal_f"]: real_wear = "blouse" if female else "shirt"
+	elif female: real_wear = "tee" if absi(pick) % 3 != 0 else "blouse"
+	else: real_wear = ["shirt", "tee", "shirt", "jacket"][absi(pick) % 4]
+	for k in ["Tops", "Bottoms"]:
+		if tint.has(k) and not tint[k] is String: tint[k] = _real_tint(tint[k])
+	if has.has("kameez"): tint["Tops"] = _real_tint(has.kameez)
+	if has.has("shalwar") and real_wear in ["kameez", "kurta"]: tint["Bottoms"] = _real_tint(has.shalwar)
+	if has.has("coat") and real_wear == "jacket": tint["Tops"] = _real_tint(has.coat)
+
+
+## A cartoon outfit colour (a Color, or a tint dictionary) as a tint for the real clothes' grey cloth.
+func _real_tint(t) -> Dictionary:
+	if t is Color: return {c = t, sat = 0.0, bright = 1.25}
+	var d: Dictionary = t
+	var pat: Dictionary = d.get("pat", {})
+	if String(pat.get("kind", "")) == "solid": return {c = pat.a, sat = 0.0, bright = 1.25}
+	var out := d.duplicate(true)
+	out.sat = 0.0
+	out.bright = float(d.get("bright", 0.75)) * 0.95
+	return out
+
+
+## Realistic bodies: show just their haircut and outfit, and give them their build.
 func _real_variety() -> void:
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		var n := String(mi.name)
 		var shown := true
 		if n.begins_with("Hair_"): shown = n == "Hair_" + real_hair
 		elif n in ["Beard", "Mustache", "Glasses"]: shown = real_extras.has(n.to_lower())
+		elif n.begins_with("Wear_"): shown = n.get_slice("_", 1) == real_wear
+		elif n == "Hijab": shown = real_layers.has("hijab")
+		elif n.begins_with("BodyHide_"): shown = not real_wear in n.trim_prefix("BodyHide_").split("+")
+		elif real_hide_face and n in ["Face_00_SKIN", "EyeBall", "FaceBrow", "FaceEyelash"]:
+			(mi as Node3D).visible = false      # inside the creature head (kept: hats and heads are fitted to it)
+			continue
 		if not shown:
 			mi.queue_free()
 			continue
@@ -1742,6 +1801,29 @@ func _make_accessories(list: Array) -> void:
 				off *= head_scale
 				bas = Basis.from_scale(head_scale) * bas
 			accs.append({node = mi, b = bones[part[0]], off = off, basis = bas})
+
+
+## First person: shrink your own head (with the hair on it) and hide what sits on it, so the camera
+## at your eyes sees your body, arms and legs instead of the inside of your face.
+var head_hidden := false
+func hide_head(on: bool) -> void:
+	if not bones.has("head"): return
+	if on: skel.set_bone_pose_scale(bones.head, Vector3.ONE * 0.001)
+	elif head_hidden: skel.set_bone_pose_scale(bones.head, head_scale)
+	if on != head_hidden:
+		for a in accs:
+			if int(a.b) == int(bones.head): (a.node as Node3D).visible = not on
+		# no shadow while it's hidden (a headless shadow on the floor)
+		for mi in find_children("*", "GeometryInstance3D", true, false):
+			(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if on else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	head_hidden = on
+
+
+## Where your eyes are now (world space), from the head bone; the rig's top if it has none.
+func eye_point() -> Vector3:
+	if not bones.has("head"): return global_position + Vector3(0, 1.6, 0)
+	var g: Transform3D = skel.global_transform * skel.get_bone_global_pose(bones.head)
+	return g.origin + Vector3(0, 0.07, 0)
 
 
 func _place_accessories(G: Dictionary) -> void:

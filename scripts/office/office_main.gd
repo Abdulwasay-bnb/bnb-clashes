@@ -107,7 +107,7 @@ const OFFICE_DECOR := [
 	{m = "loungeSofa", p = [-1.6, 19.5], r = 180, s = [2.4, 0.9, 0.9], block = true, seat = "sofa", seats = 2},
 	{m = "loungeChair", p = [2.0, 19.5], r = 180, s = [1.1, 0.9, 0.9], block = true, seat = "sofa"},
 	{m = "pottedPlant", p = [-7.4, 12.6], s = [0.7, 0.7, 1.6]}, {m = "pottedPlant", p = [7.4, 12.6], s = [0.7, 0.7, 1.6]},
-	{m = "bookcaseOpen", p = [-7.5, 16.1], r = 90, s = [2.6, 0.6, 1.2], block = true},   # the trophy cabinet (OfficeEvents)
+	{m = "trophyCabinet", p = [-7.52, 16.1], r = 90, s = [2.6, 0.56, 2.0], block = true, draw = false},   # the trophy cabinet (drawn by OfficeEvents)
 	# game room: three tables, a sofa, the arcade machines are drawn separately
 	{m = "tableCoffeeSquare", p = [18.0, -1.2], s = [1.5, 1.5, 0.7], block = true, game = "carrom"},
 	{m = "table", p = [18.0, 3.8], s = [1.6, 1.6, 0.75], block = true, game = "ludo"},
@@ -125,13 +125,19 @@ const OFFICE_DECOR := [
 	{m = "chair", p = [23.0, -0.2], r = 0, s = [0.5, 0.5, 0.95], seat = "game", game = "cards"},
 	{m = "chair", p = [23.0, 2.6], r = 180, s = [0.5, 0.5, 0.95], seat = "game", game = "cards"},
 	{m = "pottedPlant", p = [15.0, -3.3], s = [0.7, 0.7, 1.6]},
+	{m = "foosball", p = [22.8, 4.55], s = [1.3, 0.76, 0.9], block = true, draw = false},     # drawn by _foosball()
 ]
+## The foosball table in the game room (its two players stand on the long sides, z -/+).
+const FOOSBALL := Vector2(22.8, 4.55)
 ## Arcade machines along the game room's east wall: one player stands at each.
 const ARCADES := [["cricket", -2.6], ["race", -1.0], ["dash", 0.6], ["tumble", 2.2], ["blast", 3.8], ["mafia", 5.3]]
 var decor: Array = []                   # OFFICE_DECOR plus everyone's desks (office_desks.gd)
 const SEAT_TABLES := ["desk", "table", "tableRound", "tableCoffeeSquare", "tableCoffee"]
 
 var sim: OfficeSim
+var city: OfficeCity
+var env: Environment
+var fixed_cam: Array = []
 var mg: MafiaGame                      # borrowed for its floor and furniture builders (never added to the tree)
 var world: Node3D
 var cam: Camera3D
@@ -246,6 +252,7 @@ func _ready() -> void:
 	events = OfficeEvents.new(); events.world = world; events.mg = mg; events.font = font
 	floors = OfficeFloors.new(); floors.main = self; floors.mg = mg; floors.font = font
 	rides = OfficeRides.new(); rides.setup(self)
+	city = OfficeCity.new(); city.setup(self); sim.city = city     # the neighbourhood round the parking
 	desks.map_seats(seats, decor)
 	for id in ROOM_NAMES: rooms[id] = {name = ROOM_NAMES[id], kind = "room"}
 	_build_world()
@@ -287,6 +294,7 @@ func _build_collision() -> void:
 		sim._wall_side(r[0], r[3], r[2], r[3], "s" in d)
 		sim._wall_side(r[0], r[1], r[0], r[3], "w" in d)
 		sim._wall_side(r[2], r[1], r[2], r[3], "e" in d)
+	for l in OfficeFloors.LEVELS: sim.walls.append_array(OfficeFloors.stair_walls(l))
 	unseen = OfficeFloors.vehicle_walls()
 	sim.walls.append_array(unseen)
 	for d in decor:
@@ -341,6 +349,8 @@ func _build_collision() -> void:
 	stations.append({p = Vector2(-4.5, -5.6), face = Vector2(0, 1), kind = "present", name = "Present", solo = true, game = ""})
 	for a in ARCADES:
 		stations.append({p = Vector2(28.1, float(a[1])), face = Vector2(1, 0), kind = "arcade", name = "Play " + String(GAMES[a[0]].name).capitalize(), solo = true, game = a[0]})
+	for side in [-1.0, 1.0]:     # foosball: one player on each long side
+		stations.append({p = FOOSBALL + Vector2(0, side * 0.78), face = Vector2(0, -side), kind = "foosball", name = "Play foosball", solo = true, game = ""})
 	stations.append_array(OfficeFloors.stations())
 	# on a birthday / anniversary: the cake on the cafeteria and pantry tables (party = only on party days)
 	for cx in [-24.0, 96.0]:
@@ -370,6 +380,22 @@ func _oriented(d: Dictionary) -> Dictionary:
 	return out
 
 
+## A floor slab over `area` (y from y0 to y1) with the stairwell's opening cut out of it, if any.
+func _holed_floor(area: Rect2, y0: float, y1: float, m: Material, hole: Rect2) -> void:
+	var parts: Array = [area]
+	if hole.has_area() and area.intersects(hole):
+		var h := area.intersection(hole)
+		parts = [Rect2(area.position.x, area.position.y, area.size.x, h.position.y - area.position.y),         # north of it
+			Rect2(area.position.x, h.end.y, area.size.x, area.end.y - h.end.y),                                    # south
+			Rect2(area.position.x, h.position.y, h.position.x - area.position.x, h.size.y),                        # west
+			Rect2(h.end.x, h.position.y, area.end.x - h.end.x, h.size.y)]                                          # east
+	for r in parts:
+		var rr: Rect2 = r
+		if rr.size.x <= 0.001 or rr.size.y <= 0.001: continue
+		var mi := mg._box(Vector3(rr.size.x, y1 - y0, rr.size.y), m, V(rr.get_center(), (y0 + y1) / 2.0))
+		mi.set_meta("floor", true)     # (the photo textures are laid in world space: the cut doesn't show)
+
+
 func _seat_face(p: Vector2, fwd: Vector2) -> Vector2:
 	# face the nearest table or desk; a chair on its own faces the way it points
 	var best := INF; var face := fwd
@@ -384,16 +410,18 @@ func _seat_face(p: Vector2, fwd: Vector2) -> Vector2:
 
 
 func _build_world() -> void:
-	OfficeLook.light(world, INK)     # sky ambient, soft sun shadows, AgX (office_look.gd)
+	env = (OfficeLook.light(world, INK)[0] as WorldEnvironment).environment     # sky ambient, soft sun shadows, AgX (office_look.gd)
 	for l in OfficeFloors.LEVELS:
 		var g: Array = OfficeFloors.GROUND[l]
-		mg._box(Vector3(62, 0.1, 42), mg._tex_mat(g[0], g[1], g[2]), Vector3(float(OfficeFloors.X[l]), -0.05, 0))
+		var ox := float(OfficeFloors.X[l])
+		var fr := Rect2(ox - 31, -21, 62, 29.3 if l == 0 else 42.0)     # the parking stops at its railing: the road beyond is the city's
+		_holed_floor(fr, -0.1, 0.0, mg._tex_mat(g[0], g[1], g[2]), OfficeFloors.stair_hole(l))
 	for rm in all_rooms():
 		var r: Array = rm.r
 		var c := Vector2((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
 		if OfficeFloors.FLOOR.has(rm.id):
 			var f: Array = OfficeFloors.FLOOR[rm.id]
-			mg._box(Vector3(r[2] - r[0], 0.02, r[3] - r[1]), mg._tex_mat(f[0], f[1], f[2]), V(c, 0.01))
+			_holed_floor(Rect2(r[0], r[1], r[2] - r[0], r[3] - r[1]), 0.0, 0.02, mg._tex_mat(f[0], f[1], f[2]), OfficeFloors.stair_hole(OfficeFloors.level_of(c.x)))
 		var l := Label3D.new()
 		l.text = ROOM_NAMES.get(rm.id, String(rm.id).to_upper()); l.font = font; l.font_size = 120; l.outline_size = 0
 		l.modulate = Color(1, 1, 1, 0.12); l.rotation.x = -PI / 2; l.pixel_size = 0.01; l.position = V(c, 0.045)
@@ -446,6 +474,7 @@ func _build_world() -> void:
 		var cl := mg._box(Vector3(62, 0.06, 42), ceil_m, Vector3(float(OfficeFloors.X[l]), FPP_CEIL + 0.03, 0), fpp_shell)
 		cl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for d in decor:
+		if not d.get("draw", true): continue     # drawn by its own code (the trophy cabinet, the rooftop lounge)
 		var o := _oriented(d)
 		if String(o.m).begins_with("rug") and not o.has("y"):   # floors top out at 0.02: a rug lying there flickers
 			o = o.duplicate(); o.y = 0.04
@@ -511,6 +540,54 @@ func _build_brand() -> void:
 	world.add_child(w)
 	_sprite("res://assets/brand/bnb_wordmark_light.png", 7.0, Vector3(0, 0.06, 9.6), true, 0.55)
 	_sprite("res://assets/brand/bnb_mark_trim.png", 1.6, Vector3(0, 0.06, -9.6), true, 0.5)
+
+
+## A foosball table: a wooden cabinet on four legs, a green pitch with white lines and goals at the
+## ends, eight chrome rods across with red and blue players, rubber handles out of both sides.
+func _foosball() -> void:
+	var n := Node3D.new(); n.position = V(FOOSBALL, 0.0)
+	world.add_child(n)
+	var L := 1.2; var W := 0.68; var top := 0.9
+	var wood := mg._tex_mat("laminate_floor_02", Color(0.36, 0.2, 0.12), 0.5)
+	var dark := mg._mat(Color(0.08, 0.07, 0.07), 0.5)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			mg._box(Vector3(0.08, 0.62, 0.08), wood, Vector3(sx * (L / 2.0 - 0.06), 0.31, sz * (W / 2.0 - 0.06)), n)
+	mg._box(Vector3(L, 0.05, W), dark, Vector3(0, 0.66, 0), n)                    # the box's floor under the pitch
+	mg._box(Vector3(L - 0.1, 0.01, W - 0.1), mg._mat(Color(0.16, 0.48, 0.22), 0.9), Vector3(0, 0.69, 0), n)    # the pitch
+	var line := mg._mat(Color(0.95, 0.95, 0.95), 0.8)
+	mg._box(Vector3(0.012, 0.012, W - 0.1), line, Vector3(0, 0.696, 0), n)        # halfway line
+	for sx in [-1.0, 1.0]:
+		mg._box(Vector3(0.05, 0.26, W), wood, Vector3(sx * (L / 2.0 - 0.025), 0.82, 0), n)        # the ends, with the goals
+		mg._box(Vector3(0.052, 0.1, 0.22), dark, Vector3(sx * (L / 2.0 - 0.025), 0.75, 0), n)
+	for sz in [-1.0, 1.0]:
+		mg._box(Vector3(L, 0.26, 0.05), wood, Vector3(0, 0.82, sz * (W / 2.0 - 0.025)), n)        # the long sides
+	var chrome := mg._mat(Color(0.82, 0.83, 0.86), 0.15)
+	chrome.metallic = 0.9
+	var red := mg._mat(Color(0.8, 0.12, 0.12), 0.5); var blue := mg._mat(Color(0.12, 0.3, 0.78), 0.5)
+	# rods from one end to the other: goalie, defence, midfield, attack for each side, alternating
+	var men := [1, 2, 5, 3, 3, 5, 2, 1]
+	for i in 8:
+		var x := -L / 2.0 + 0.1 + i * (L - 0.2) / 7.0
+		var rod := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.008; cm.bottom_radius = 0.008; cm.height = W + 0.5
+		rod.mesh = cm; rod.material_override = chrome; rod.rotation.x = PI / 2.0; rod.position = Vector3(x, top - 0.04, 0)
+		n.add_child(rod)
+		var team: Material = red if i in [0, 1, 3, 5] else blue
+		var handle_side := -1.0 if team == red else 1.0     # each team's handles stick out of its own player's side
+		mg._box(Vector3(0.035, 0.035, 0.12), dark, Vector3(x, top - 0.04, handle_side * (W / 2.0 + 0.25)), n)
+		var k: int = men[i]
+		for j in k:
+			var z := (j - (k - 1) / 2.0) * (W - 0.12) / maxf(k, 2.0) if k > 1 else 0.0
+			mg._box(Vector3(0.03, 0.16, 0.045), team, Vector3(x, top - 0.1, z), n)          # body
+			mg._box(Vector3(0.035, 0.035, 0.035), mg._mat(Color(0.95, 0.85, 0.7), 0.6), Vector3(x, top + 0.0, z), n)   # head
+	var ball := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.017; sm.height = 0.034
+	ball.mesh = sm; ball.material_override = mg._mat(Color(0.97, 0.97, 0.95), 0.4); ball.position = Vector3(0.08, 0.715, 0.05)
+	n.add_child(ball)
+	var lab := Label3D.new()
+	lab.text = "FOOSBALL"; lab.font = font; lab.font_size = 52; lab.modulate = Color(0.55, 0.85, 1.0)
+	lab.outline_size = 12; lab.outline_modulate = Color(0, 0, 0, 0.8); lab.pixel_size = 0.006
+	lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED; lab.position = Vector3(0, 1.9, 0)
+	n.add_child(lab)
 
 
 func _build_tea_bar() -> void:
@@ -584,6 +661,7 @@ func _build_game_room() -> void:
 		lab.outline_size = 12; lab.outline_modulate = Color(0, 0, 0, 0.8); lab.pixel_size = 0.006
 		lab.billboard = BaseMaterial3D.BILLBOARD_ENABLED; lab.position = V(p, 1.9)
 		world.add_child(lab)
+	_foosball()
 	for a in ARCADES:
 		var z: float = a[1]
 		var info: Dictionary = GAMES[a[0]]
@@ -1122,12 +1200,13 @@ func _open_picker(kind: String) -> void:
 
 
 ## Go to another level: out of the lift (or off the stairs) in its lobby.
-func _travel(to_level: int, via: String) -> void:
+func _travel(to_level: int, via: String, at := Vector2.INF) -> void:
 	if picker != null: picker.visible = false
 	if to_level == level: return
 	if my_act != "": _stand_up()
-	var out := OfficeFloors.lobby(to_level, OfficeFloors.LIFT_OUT if via == "lift" else OfficeFloors.STAIRS_OUT)
+	var out := at if at != Vector2.INF else OfficeFloors.lobby(to_level, OfficeFloors.LIFT_OUT if via == "lift" else OfficeFloors.STAIRS_OUT)
 	my_pos = out; my_dir = Vector2(-1, 0); target = Vector2.INF; pending = ""
+	if fpp: look_yaw = atan2(-my_dir.x, -my_dir.y); look_pitch = -0.05     # first person: look the way you come out
 	level = to_level; floors.show_level(level)
 	cam.position = Vector3.ZERO      # the camera jumps with you
 	fade.color = Color(INK, 1.0)
@@ -1221,11 +1300,13 @@ func _set_view(on: bool) -> void:
 	fpp = on
 	if fpp:
 		look_yaw = atan2(-my_dir.x, -my_dir.y) if my_dir != Vector2.ZERO else 0.0
-		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.08
+		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.05
 	else:
 		cam.fov = 50; cam.near = 0.25; cam.rotation = Vector3.ZERO
 		cam.position = Vector3.ZERO     # the follow camera snaps back behind you
-		if my_rig != null: my_rig.visible = true
+		if my_rig != null:
+			my_rig.visible = true
+			if my_rig.has_method("hide_head"): my_rig.call("hide_head", false)
 	if fpp_shell != null:
 		fpp_shell.visible = fpp
 		if fpp and not fpp_shell.has_meta("lamps"): _ceiling_lamps()
@@ -1417,7 +1498,9 @@ func _move(dt: float) -> void:
 
 
 ## Walking: keys, or towards where you clicked.
+var _stairs_cool := 0.0
 func _walk(dt: float) -> void:
+	_stairs_cool -= dt
 	var mv := _view_keys(_keys())
 	if picker != null and picker.visible: mv = Vector2.ZERO
 	if mv != Vector2.ZERO:
@@ -1446,6 +1529,9 @@ func _walk(dt: float) -> void:
 		my_dir = mv
 		var step := mv * (RUN if running else WALK) * minf(dt, 0.05)     # a slow frame mustn't jump into a wall
 		var np := my_pos + step
+		var exit := OfficeFloors.stairs_exit(np, step)
+		if not exit.is_empty() and _stairs_cool <= 0.0:      # off the end of a landing: the next level
+			_travel(int(exit[0]), "stairs", exit[1]); _stairs_cool = 1.0; return
 		if _blocked(my_pos) and room_at(np) == room_at(my_pos): my_pos = np   # caught in furniture: let them walk out
 		elif not _blocked(np): my_pos = np
 		elif not _blocked(my_pos + Vector2(step.x, 0)): my_pos += Vector2(step.x, 0)
@@ -1529,7 +1615,7 @@ func _act_clip(act: String, talking: bool, status: String, moving: bool) -> Stri
 			"smoke", "vape": return "in_drinking"      # hand to mouth (office_floors.gd puffs the smoke)
 			"grill": return "in_tablet"
 			"present": return "in_point" if talking else "in_thinking"
-			"arcade": return "in_tablet"
+			"arcade", "foosball": return "in_tablet"
 	if act.begins_with("e:"): return EMOTES.get(act.substr(2), "idle_relaxed")
 	if moving: return "m_walk"
 	if status == "call": return "in_phone"
@@ -1559,7 +1645,7 @@ func _process(dt: float) -> void:
 	if demo: _demo_tick(dt)
 	_anim_t += dt
 	var my_place := _act_place(my_act)
-	my_rig.position = V(my_pos, my_place[2] if my_place.size() > 2 else 0.0)
+	my_rig.position = V(my_pos, my_place[2] if my_place.size() > 2 else OfficeFloors.stair_y(my_pos))
 	my_rig.rotation.y = lerp_angle(my_rig.rotation.y, atan2(my_dir.x, my_dir.y), clampf(dt * 12.0, 0.0, 1.0))
 	var C: Dictionary = my_rig.get_meta("C")
 	var running := Input.is_physical_key_pressed(KEY_SHIFT) or (target != Vector2.INF and my_pos.distance_to(target) > 8.0)
@@ -1569,7 +1655,7 @@ func _process(dt: float) -> void:
 	var my_up := maxf(float(ride[1]), 0.0)
 	_animate(my_rig, C, my_clip, float(ride[2]) if ride.size() > 2 and float(ride[2]) >= 0.0 else (my_act_t if my_act != "" else _anim_t))
 	_hold(my_rig, "" if my_moving else _held_kind(my_act))
-	my_tag.position = V(my_pos, 2.35 * float(C.get("scale", 1.0)) + float(ride[1]) + (0.9 if my_act.begins_with("drive:") else 0.0))
+	my_tag.position = V(my_pos, 2.35 * float(C.get("scale", 1.0)) + float(ride[1]) + (0.9 if my_act.begins_with("drive:") else 0.0) + OfficeFloors.stair_y(my_pos))
 	my_tag.visible = float(ride[1]) > -3.0
 	party.tick(dt)
 	if my_dress != null:
@@ -1589,7 +1675,7 @@ func _process(dt: float) -> void:
 		if place.size() >= 2 and not moving:
 			rig.position = V(place[0], place[2] if place.size() > 2 else 0.0); dir = place[1]
 		else:
-			rig.position = V(pos)
+			rig.position = V(pos, OfficeFloors.stair_y(pos))
 		rig.rotation.y = lerp_angle(rig.rotation.y, atan2(dir.x, dir.y), clampf(dt * 10.0, 0.0, 1.0))
 		v.t += dt; v.act_t += dt
 		var talking: bool = float(v.talk) > 0.08
@@ -1599,7 +1685,7 @@ func _process(dt: float) -> void:
 		_animate(rig, v.C, clip, float(their[2]) if their.size() > 2 and float(their[2]) >= 0.0 else (v.act_t if String(v.act) != "" else v.t))
 		_hold(rig, "" if moving else _held_kind(String(v.act)))
 		var tag: Label3D = v.tag
-		tag.position = Vector3(rig.position.x, (2.05 if fpp else 2.35) * float(v.C.get("scale", 1.0)) + maxf(float(their[1]), 0.0) + (0.9 if String(v.act).begins_with("drive:") else 0.0), rig.position.z)
+		tag.position = Vector3(rig.position.x, (2.05 if fpp else 2.35) * float(v.C.get("scale", 1.0)) + maxf(float(their[1]), 0.0) + (0.9 if String(v.act).begins_with("drive:") else 0.0) + OfficeFloors.stair_y(pos), rig.position.z)
 		tag.visible = float(their[1]) > -3.0
 		if v.dress != null:
 			(v.dress as Node3D).position = rig.position; (v.dress as Node3D).rotation.y = rig.rotation.y
@@ -1616,6 +1702,14 @@ func _process(dt: float) -> void:
 	floors.tick(dt, busy)
 	party.plates(stations, busy)
 	rides.show_parked(_driven())
+	# the city round the parking: built as you come near; out there the camera sees much further
+	city.tick(cam, my_rig.position + Vector3(0, 1.0, 0), not fpp and close_cam == Vector3.ZERO)
+	cam.far = 600.0 if level == 0 else 160.0
+	# outdoors on the ground: the real sky and a light haze that hides where the city stops being drawn
+	env.background_mode = Environment.BG_SKY if level == 0 else Environment.BG_COLOR
+	env.fog_enabled = level == 0
+	if fixed_cam.size() == 2:      # desktop checks: --cam=x,y,z,tx,ty,tz
+		cam.position = fixed_cam[0]; cam.look_at(fixed_cam[1]); return
 	if close_cam != Vector3.ZERO:
 		cam.position = my_rig.position + close_cam
 		cam.look_at(my_rig.position + Vector3(0, 1.35, 0)); return
@@ -1623,15 +1717,17 @@ func _process(dt: float) -> void:
 		_fpp_camera(dt, C, my_up); return
 	# the camera follows you smoothly at a fixed angle: it never turns, so walking sideways can't make it swing
 	var off := Vector3(0, 11.0, 7.5) * zoom
-	var want := V(my_pos, my_up * 0.7) + off
+	var want := V(my_pos, my_up * 0.7 + OfficeFloors.stair_y(my_pos) * 0.8) + off
 	if cam.position == Vector3.ZERO or cam.position.distance_to(want) > 30.0: cam.position = want    # arriving, or another level
 	else: cam.position = cam.position.lerp(want, 1.0 - exp(-dt * 8.0))
 	cam.look_at(cam.position - off + Vector3(0, 0.8, 0), Vector3.UP)
 	if my_dress != null: my_dress.visible = my_rig.visible
 
 
-## First person: the camera is at your eyes; you don't see yourself, your name tag or your ring.
+## First person: the camera is at your eyes. You see your own body, arms and legs (sitting, smoking,
+## emotes), not your head, name tag or ring. In a car it sits over the bonnet: the cars have no inside.
 var _fpp_act := ""
+var _eye_y := 0.0
 func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
 	var driving := my_act.begins_with("drive:")
 	var seated := my_act.begins_with("sit:") or my_act.begins_with("st:")
@@ -1644,11 +1740,25 @@ func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
 	if driving: look_yaw = lerp_angle(look_yaw, atan2(-my_dir.x, -my_dir.y), clampf(dt * 6.0, 0.0, 1.0))
 	elif not my_moving and not seated and not OfficeRides.airborne(my_act):
 		my_dir = _fwd()     # standing: you face where you look, so colleagues see you turn
-	var eye := (1.3 if driving else (1.12 if seated else 1.62)) * float(C.get("scale", 1.0))
-	cam.position = my_rig.position + Vector3(0, eye + up, 0)
+	var look := Vector3(-sin(look_yaw), 0, -cos(look_yaw))
+	var scale := float(C.get("scale", 1.0))
+	if driving and OfficeRides.is_car(OfficeRides.vehicle_of(my_act)):
+		var f := Vector3(my_dir.x, 0, my_dir.y).normalized()
+		cam.position = my_rig.position + f * 0.95 + Vector3(0, 1.22 + up, 0)     # over the bonnet, just ahead of the windscreen
+	else:
+		my_rig.visible = true
+		var eye: Vector3 = my_rig.position + Vector3(0, (1.12 if seated else 1.62) * scale + up, 0)
+		if my_rig.has_method("hide_head"):
+			my_rig.call("hide_head", true); eye = my_rig.call("eye_point")
+		# the head bobs with every step: keep the height steady (eased), the rest follows the head
+		var want_y := eye.y if not my_moving else my_rig.position.y + (1.12 if seated else 1.62) * scale + up     # rig y has the stairs in it
+		_eye_y = want_y if absf(_eye_y - want_y) > 0.6 else lerpf(_eye_y, want_y, clampf(dt * 10.0, 0.0, 1.0))
+		# at the eyes (a hand raised to the mouth is in view); looking down, further forward, as real eyes
+		# are ahead of the neck: you see your chest, legs and feet, not the top of your collar
+		var down := clampf(-look_pitch / 1.1, 0.0, 1.0)
+		cam.position = Vector3(eye.x, _eye_y - down * 0.06, eye.z) + look * (0.03 + down * 0.24)
 	cam.rotation = Vector3(look_pitch, look_yaw, 0)
-	my_rig.visible = false; my_tag.visible = false; my_ring.visible = false
-	if my_dress != null: my_dress.visible = false
+	my_tag.visible = false; my_ring.visible = false
 
 
 ## What someone holds in the hand at a station: a cigarette, a vape pen or a cup of tea.
@@ -1733,7 +1843,7 @@ func _start_demo() -> void:
 		if a == "--leap": _do("st:%d" % _station_of("leap", 0))
 		if a.begins_with("--press-e="): _press_e_later(float(a.substr(10)))      # --press-e=secs: press E then
 		if a == "--others-ride":     # colleagues seen driving, on a bike and coming down under a parachute
-			for k in [[11, "drive:3", Vector2(-120.0, 2.0), Vector2(1, 0)], [12, "drive:12", Vector2(-114.0, 4.0), Vector2(-1, 0)], [13, "chute", Vector2(-108.0, -1.0), Vector2(0, 1)]]:
+			for k in [[11, "drive:3", Vector2(OfficeFloors.PX, 2.0), Vector2(1, 0)], [12, "drive:12", Vector2(OfficeFloors.PX + 6.0, 4.0), Vector2(-1, 0)], [13, "chute", Vector2(OfficeFloors.PX + 12.0, -1.0), Vector2(0, 1)]]:
 				people[k[0]].act = k[1]; people[k[0]].pos = k[2]; people[k[0]].goal = k[2]; people[k[0]].dir = k[3]; people[k[0]].act_t = 0.0
 				if k[1] == "chute": people[k[0]].act_t = -1.6     # mid-way down when the picture is taken
 		if a.begins_with("--wait="): _jump_wait = float(a.substr(7))
@@ -1755,6 +1865,7 @@ func _start_demo() -> void:
 			var c := a.substr(8).split(",")
 			close_cam = Vector3(float(c[0]), float(c[1]), float(c[2]))
 		if a.begins_with("--yaw="): look_yaw = deg_to_rad(float(a.substr(6)))
+		if a.begins_with("--pitch="): look_pitch = deg_to_rad(float(a.substr(8)))     # first person: look up / down (desktop checks)
 		if a == "--puffs": floors.always_puff = true
 		if a == "--look":
 			_set_my_avatar({model = "female", skin = "#b57d56", hair_style = "hair_ponytail", hair = "#6b4423", face = "none", glasses = true, outfit = "pakistani", colour = "#26b1ce"})
@@ -1763,6 +1874,7 @@ func _start_demo() -> void:
 			for k in [[11, Vector2(-1.4, 0.2)], [12, Vector2(1.4, 0.2)]]:
 				people[k[0]].pos = my_pos + k[1]; people[k[0]].goal = people[k[0]].pos; people[k[0]].act = ""
 				if args.has("--face-cam"): people[k[0]].dir = Vector2(0, 1)
+		var OUTFITS_TEST := ["formal", "kurta", "casual", "smart", "hijab", "pakistani", "formal_f", "casual"]
 		if a == "--lineup":     # eight people in a row facing the camera: the haircuts and body shapes
 			var L := [["male", "hair_short", "slim", "#c68d68", "#17120f"], ["male", "hair_spiky", "heavy", "#a8714e", "#2a1d14"],
 				["male", "hair_curl", "muscular", "#8d5a3b", "#100c0a"], ["male", "hair_long", "", "#e0b394", "#5a3a22"],
@@ -1771,9 +1883,23 @@ func _start_demo() -> void:
 			for i in L.size():
 				var id := 40 + i
 				_add_person({id = id, u = "lineup_%d" % i, name = "%s %s" % [L[i][1].substr(5), L[i][2]], x = my_pos.x - 5.25 + i * 1.5, z = my_pos.y + 2.0, status = "working"})
-				_set_avatar(id, {model = L[i][0], skin = L[i][3], hair_style = L[i][1], hair = L[i][4], face = "none", glasses = false, outfit = "casual", colour = "#26b1ce", build = L[i][2] if L[i][2] != "" else "average"})
+				_set_avatar(id, {model = L[i][0], skin = L[i][3], hair_style = L[i][1], hair = L[i][4], face = "none", glasses = false, outfit = OUTFITS_TEST[i % OUTFITS_TEST.size()] if args.has("--outfits") else "casual", colour = ["#26b1ce", "#8a2b3a", "#e8e2d0", "#2f5d8a", "#7a5a9a", "#c9a35a", "#3c6e47", "#222831"][i], build = L[i][2] if L[i][2] != "" else "average"})
 				people[id].pos = Vector2(my_pos.x - 5.25 + i * 1.5, my_pos.y + 2.0); people[id].goal = people[id].pos
-				people[id].dir = Vector2(0, 1); people[id].act = ""; people[id].tag.visible = false
+				people[id].dir = Vector2(0, 1); people[id].act = ""; people[id].tag.visible = false; people[id].still = true
+		if a.begins_with("--cam="):
+			var c6 := a.substr(6).split(",")
+			fixed_cam = [Vector3(float(c6[0]), float(c6[1]), float(c6[2])), Vector3(float(c6[3]), float(c6[4]), float(c6[5]))]
+		if a == "--costumes":     # the creature and mascot costumes in a row facing the camera (desktop checks)
+			var who := ["tuaha_aamir", "abdul_wasay", "muhammad_mubarak", "sarfraz_yousaf", "hamza_khan", "muhammad_nauman_nawaz"]
+			for i in who.size():
+				var id := 60 + i
+				var at := Vector2(my_pos.x - 3.75 + i * 1.5, my_pos.y - 3.2)
+				_add_person({id = id, u = who[i], name = who[i], x = at.x, z = at.y, status = "working", costume = 0})
+				people[id].pos = at; people[id].goal = at
+				people[id].dir = Vector2(0, 1); people[id].act = ""; people[id].tag.visible = false; people[id].still = true
+		if a.begins_with("--wear="):     # --wear=kurta / pakistani / hijab: you in that outfit (desktop checks)
+			var w := a.substr(7)
+			_set_my_avatar({model = "female" if w in ["pakistani", "hijab", "formal_f"] else "male", skin = "#c68d68", hair_style = "hair_short", hair = "#17120f", face = "none", glasses = false, outfit = w, colour = "#2f5d8a"})
 		if a == "--look-male":
 			_set_my_avatar({model = "male", skin = "#a8714e", hair_style = "hair_short", hair = "#17120f", face = "beard", glasses = true, outfit = "casual", colour = "#1f3a93"})
 		if a.begins_with("--act="):     # --act=st:smoke:0 / sit:sofa:0: you, already doing it there (desktop checks)
@@ -1823,6 +1949,7 @@ func _press_e_later(secs: float) -> void:
 func _shot_later(path: String) -> void:
 	await get_tree().create_timer(4.0 if _jump_wait <= 0.0 else _jump_wait).timeout
 	print("prompt: ", _prompt, " at ", my_pos, " closed ", _ceo_closed(), " moving ", my_moving, " target ", target, " act ", my_act, " t ", my_act_t, " level ", level, " fade ", fade.color.a, " cam ", cam.position)
+	print("perf fps ", Engine.get_frames_per_second(), " draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " prims ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
 
@@ -1848,6 +1975,7 @@ func _demo_tick(dt: float) -> void:
 	demo_t = 2.5
 	for id in people:
 		var v: Dictionary = people[id]
+		if v.get("still", false): continue      # --costumes: stand for the picture
 		if String(v.act) == "" and randf() < 0.5:
 			var g: Vector2 = v.goal + Vector2(randf_range(-4, 4), randf_range(-4, 4))
 			if not sim.blocked(g, RADIUS): v.goal = g; v.dir = (g - v.pos).normalized()

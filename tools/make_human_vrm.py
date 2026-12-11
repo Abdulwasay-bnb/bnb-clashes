@@ -26,10 +26,10 @@ LOOK = {
     # South Asian look: mostly "asian" + some "caucasian" in MakeHuman's macro space
     "male": dict(macro={"gender": 1.0, "age": 0.5, "muscle": 0.55, "weight": 0.5, "proportions": 0.6, "height": 0.55,
                         "cupsize": 0.5, "firmness": 0.5, "race": {"asian": 0.45, "caucasian": 0.45, "african": 0.1}},
-                 skin="young_asian_male", hair="short02", brows="eyebrow001", suit="male_casualsuit03", shoes="shoes02"),
+                 skin="young_asian_male", hair="short02", brows="eyebrow001", shoes="shoes02"),
     "female": dict(macro={"gender": 0.0, "age": 0.48, "muscle": 0.45, "weight": 0.48, "proportions": 0.6, "height": 0.45,
                           "cupsize": 0.5, "firmness": 0.6, "race": {"asian": 0.45, "caucasian": 0.45, "african": 0.1}},
-                   skin="young_asian_female", hair="long01", brows="eyebrow010", suit="female_casualsuit01", shoes="shoes03"),
+                   skin="young_asian_female", hair="long01", brows="eyebrow010", shoes="shoes03"),
 }[SEX]
 
 
@@ -55,6 +55,14 @@ ctx = bpy.context
 # haircuts in the file; the game shows the one matching a person's hair style (vrm_rig.gd REAL_HAIR)
 HAIRS = {"male": ["short02", "short01", "short03", "short04", "afro01", "long01", "ponytail01"],
          "female": ["long01", "ponytail01", "braid01", "bob01", "bob02", "short02", "afro01"]}[SEX]
+# outfits in the file: MakeHuman suits (CC0), each "Wear_<id>_Tops/Bottoms"; plus a shalwar kameez made here
+# ("kurta" for men, "kameez" for women) and, for women, a hijab. The game shows one outfit and
+# hides the body pieces under it ("BodyHide_<ids>"), see vrm_rig.gd _real_variety.
+WEAR = {"male": {"shirt": "male_casualsuit03", "tee": "male_casualsuit06", "jacket": "male_casualsuit05", "suit": "male_elegantsuit01"},
+        "female": {"tee": "female_casualsuit01", "blouse": "female_elegantsuit01"}}[SEX]
+KAMEEZ = "kameez" if FEMALE else "kurta"
+TEES = ["tee"]                     # printed logos removed from these
+PLAIN = ["shirt", "blouse"]        # woven stripes smoothed out of these (plain cloth, the game colours it)
 # body shapes, as blend shapes on every mesh: MakeHuman's macros moved from the base look
 SHAPES = {"slim": {"weight": 0.18, "muscle": 0.4}, "heavy": {"weight": 0.92, "muscle": 0.5},
           "muscular": {"weight": 0.55, "muscle": 0.95}}
@@ -92,13 +100,18 @@ def build(macro, skin=True):
              "lashes": add("eyelashes", "eyelashes01", "Eyelashes")}
     for h in HAIRS:
         parts["hair:" + h] = add("hair", h, "Hair")
-    parts["suit"] = add("clothes", LOOK["suit"], "Clothes")
+    for wid, asset in WEAR.items():
+        parts["wear:" + wid] = add("clothes", asset, "Clothes")
     parts["shoes"] = add("clothes", LOOK["shoes"], "Clothes")
+    outfit_masks = {"Delete." + a for a in WEAR.values()}
     for o in parts.values():
         bake_shape(o)
-        # masks (helpers, body hidden under clothes) and the like become real geometry; the armature stays
+        # masks (helpers, body hidden under the shoes) and the like become real geometry; the armature stays.
+        # The outfits' masks don't: the body stays whole and is split by outfit later.
         for m in list(o.modifiers):
-            if m.type != "ARMATURE":
+            if m.type == "MASK" and m.vertex_group in outfit_masks:
+                o.modifiers.remove(m)
+            elif m.type != "ARMATURE":
                 apply_mod(o, m)
     # T-pose: arms, forearms and hands straight out to the sides (Blender: the person faces -Y, their left is +X)
     ctx.view_layer.objects.active = rig
@@ -132,7 +145,8 @@ for sname, change in SHAPES.items():
         bpy.data.objects.remove(o, do_unlink=True)
 
 parts, rig = build(LOOK["macro"])
-body, eyes, brows, lashes, suit, shoes = (parts[k] for k in ("body", "eyes", "brows", "lashes", "suit", "shoes"))
+body, eyes, brows, lashes, shoes = (parts[k] for k in ("body", "eyes", "brows", "lashes", "shoes"))
+wear = {k[5:]: o for k, o in parts.items() if k.startswith("wear:")}
 hairs = {k[5:]: o for k, o in parts.items() if k.startswith("hair:")}
 meshes = list(parts.values())
 ctx.view_layer.objects.active = rig
@@ -177,16 +191,368 @@ def partition(o, take, name):
     return new
 
 
-# the face as its own mesh (the game measures it to fit hats, glasses and beards)
+# ---------------------------------------------------------------- the shalwar kameez and hijab
+import numpy as np
+
+
+def joint(name):
+    return rig.matrix_world @ rig.data.bones["mixamorig:" + name].head_local
+
+
+hips_z = joint("Hips").z
+knee_z = joint("LeftLeg").z
+ankle_z = joint("LeftFoot").z
+neck_z = joint("Neck").z
+chest_z = joint("Spine2").z
+shoulder = joint("LeftArm")
+wrist_x = abs(joint("LeftHand").x)
 head_gi = body.vertex_groups["mixamorig:Head"].index
+hv = [body.matrix_world @ v.co for v in body.data.vertices if any(g.group == head_gi and g.weight > 0.5 for g in v.groups)]
+nose = min(hv, key=lambda c: c.y)                       # the nose tip sticks out furthest (the person faces -Y)
+eyes_w = [eyes.matrix_world @ v.co for v in eyes.data.vertices]
+eye_z = sum(c.z for c in eyes_w) / len(eyes_w)
+head_mid_y = (min(c.y for c in hv) + max(c.y for c in hv)) / 2
+mouth_z = nose.z - 0.045
+print("joints: hips", round(hips_z, 3), "knee", round(knee_z, 3), "ankle", round(ankle_z, 3), "neck", round(neck_z, 3),
+      "shoulder", tuple(round(x, 3) for x in shoulder), "wrist x", round(wrist_x, 3))
+
+
+_hand_gi = {g.index for g in body.vertex_groups if "Hand" in g.name}
+HANDS = {tuple(round(x, 4) for x in body.data.vertices[i].co) for i in range(len(body.data.vertices))
+         if sum(g.weight for g in body.data.vertices[i].groups if g.group in _hand_gi) > 0.3}
+
+
+def no_hand(c):
+    return tuple(round(x, 4) for x in c) not in HANDS
+
+
+def smoothstep(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+def shell(src, keep, name, lift, uv_scale=14.0, smooth=0):
+    """A copy of the faces of src whose verts all pass keep(co), pushed out along the normals by lift
+    (a number, or a function of the position), every shape key too, optionally smoothed like cloth,
+    with a flat front-on UV."""
+    o = src.copy(); o.data = src.data.copy(); o.name = name
+    ctx.collection.objects.link(o)
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    bm.normal_update()
+    gone = [f for f in bm.faces if not all(keep(v.co) and no_hand(v.co) for v in f.verts)]
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    bm.normal_update()
+    layers = list(bm.verts.layers.shape.values())
+    for v in bm.verts:
+        n = v.normal.copy()
+        d = lift(v.co) if callable(lift) else lift
+        v.co += n * d
+        for layer in layers:
+            v[layer] += n * d
+    for _ in range(smooth):     # relax the inner points (cloth doesn't follow every dip of the body); edges stay put
+        moves = {}
+        for v in bm.verts:
+            if v.is_boundary or not v.link_edges:
+                continue
+            avg = sum((e.other_vert(v).co for e in v.link_edges), Vector()) / len(v.link_edges)
+            moves[v] = (avg - v.co) * 0.5
+        for v, dv in moves.items():
+            v.co += dv
+            for layer in layers:
+                v[layer] += dv
+    for _ in range(smooth * 3):   # the cut edge follows the body's triangles: straighten it like a hem
+        moves = {}
+        for v in bm.verts:
+            if not v.is_boundary:
+                continue
+            nb = [e.other_vert(v) for e in v.link_edges if e.is_boundary]
+            if len(nb) == 2:
+                moves[v] = ((nb[0].co + nb[1].co) / 2 - v.co) * 0.5
+        for v, dv in moves.items():
+            v.co += dv
+            for layer in layers:
+                v[layer] += dv
+    uv = bm.loops.layers.uv.active or bm.loops.layers.uv.new()
+    for f in bm.faces:
+        for l in f.loops:
+            l[uv].uv = (l.vert.co.x * uv_scale, l.vert.co.z * uv_scale)
+    bm.to_mesh(o.data); bm.free()
+    return o
+
+
+def delete_group(name, pick):
+    """A "Delete.<name>" vertex group on the body: what the garment covers (hidden while it's worn)."""
+    g = body.vertex_groups.new(name="Delete." + name)
+    g.add([v.index for v in body.data.vertices if pick(body.matrix_world @ v.co) and no_hand(v.co)], 1.0, "REPLACE")
+
+
+def key_coords():
+    """The body's vertex positions per shape key: {key name: [Vector]} ("Basis" first)."""
+    return {k.name: [d.co.copy() for d in k.data] for k in body.data.shape_keys.key_blocks}
+
+
+def section(cos, z, lo=0.012):
+    pts = [c for c in cos if abs(c.z - z) < lo and abs(c.x) < 0.34 and no_hand(c) and c.z > 0]
+    if not pts:
+        return None
+    return max(abs(c.x) for c in pts), (min(c.y for c in pts) + max(c.y for c in pts)) / 2, (max(c.y for c in pts) - min(c.y for c in pts)) / 2
+
+
+def skirt(name, top_z, hem_z, rings=10, segs=48):
+    """The kameez below the waist: rings round the hips and both legs, flaring towards the hem, following
+    each body shape (a blend shape per shape key), weighted to the hips and, lower down, the legs. Each
+    ring goes round everything of the body at its height (its convex outline), plus room."""
+    zs = [top_z + (hem_z - top_z) * i / (rings - 1) for i in range(rings)]
+    dirs = [(math.cos(math.tau * j / segs), math.sin(math.tau * j / segs)) for j in range(segs)]
+    keys = key_coords()
+    shapes = {}
+    for kname, cos in keys.items():
+        verts = []
+        top = section(cos, top_z)
+        cy = top[1]
+        prev = [0.0] * segs
+        for i, z in enumerate(zs):
+            t = i / (rings - 1)
+            pts = [c for c in cos if abs(c.z - z) < 0.015 and abs(c.x) < 0.34 and no_hand(c) and c.z > 0] or \
+                  [c for c in cos if abs(c.z - top_z) < 0.015 and abs(c.x) < 0.34 and no_hand(c)]
+            for j, (dx, dy) in enumerate(dirs):
+                h = max(p.x * dx + (p.y - cy) * dy for p in pts)
+                r = max(h + 0.016 + 0.055 * t, prev[j] * (1.0 + 0.02 * (i > 0)))
+                prev[j] = r
+                verts.append(Vector((dx * r, cy + dy * r, z)))
+        shapes[kname] = verts
+    me = bpy.data.meshes.new(name)
+    base = shapes["Basis"]
+    faces = []
+    for i in range(rings - 1):
+        for j in range(segs):
+            a, b = i * segs + j, i * segs + (j + 1) % segs
+            faces.append((a, b, b + segs, a + segs))
+    me.from_pydata([tuple(v) for v in base], [], faces)
+    me.update()
+    o = bpy.data.objects.new(name, me)
+    ctx.collection.objects.link(o)
+    uv = me.uv_layers.new()
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index
+            j, i = vi % segs, vi // segs
+            uv.data[li].uv = (j / segs * 4.0, base[vi].z * 6.0)
+    o.shape_key_add(name="Basis", from_mix=False)
+    for kname, verts in shapes.items():
+        if kname == "Basis":
+            continue
+        k = o.shape_key_add(name=kname, from_mix=False)
+        for d, c in zip(k.data, verts):
+            d.co = c
+    gh = o.vertex_groups.new(name="mixamorig:Hips")
+    gl = o.vertex_groups.new(name="mixamorig:LeftUpLeg")
+    gr = o.vertex_groups.new(name="mixamorig:RightUpLeg")
+    for vi, c in enumerate(base):
+        t = (vi // segs) / (rings - 1)
+        rx = max(abs(base[(vi // segs) * segs + j].x) for j in range(0, segs, segs // 4))
+        leg = 0.55 * t * min(1.0, abs(c.x) / max(rx, 0.01))
+        gh.add([vi], 1.0 - leg, "REPLACE")
+        (gl if c.x > 0 else gr).add([vi], leg, "REPLACE")
+    return o
+
+
+def join(objs, name):
+    with ctx.temp_override(active_object=objs[0], selected_editable_objects=objs, selected_objects=objs):
+        bpy.ops.object.join()
+    objs[0].name = name
+    return objs[0]
+
+
+# ---- tubes: garments that hang from the body instead of hugging it. Each ring goes round everything of
+# the body at its height (its convex outline from a centre), and never comes in again below a wider ring,
+# so cloth falls straight from the bust, the hips or the knee the way real cloth does. Built for every
+# body shape key, so it fits the slim, heavy and muscular builds too.
+SPINE = [(n, joint(n).z) for n in ("Neck", "Spine2", "Spine1", "Spine", "Hips")]     # top down
+
+
+def spine_weights(z):
+    """Which spine bones carry a point at height z (above the hips)."""
+    if z >= SPINE[0][1]:
+        return {SPINE[0][0]: 1.0}
+    for (a, za), (b, zb) in zip(SPINE, SPINE[1:]):
+        if zb <= z <= za:
+            t = (za - z) / max(za - zb, 1e-4)
+            return {a: 1.0 - t, b: t}
+    return {"Hips": 1.0}
+
+
+def tube(name, zs, segs, sel, centre, radius, weights, cut=None, uv_u=4.0, uv_v=6.0, hem_lift=None):
+    """Rings at heights zs round the body points sel(c, z) picks, about centre(pts) -> (cx, cy).
+    radius(i, j, h, prev, z) -> the ring's radius in direction j (h: the body's extent that way, prev: the
+    ring above's). weights(z, x) -> {bone: weight}. cut(i, j) -> leave that face out (slits)."""
+    dirs = [(math.cos(math.tau * j / segs), math.sin(math.tau * j / segs)) for j in range(segs)]
+    shapes = {}
+    for kname, cos in key_coords().items():
+        arr = np.array([tuple(c) for c in cos])
+        ok = np.array([no_hand(c) for c in cos]) & (arr[:, 2] > 0)
+        verts = []
+        prev = None
+        cx = cy = None
+        for i, z in enumerate(zs):
+            band = arr[ok & (np.abs(arr[:, 2] - z) < 0.014)]
+            band = band[[sel(Vector(p), z) for p in band]] if len(band) else band
+            if len(band) == 0:
+                band = last
+            last = band
+            if cx is None or i == 0:
+                cx, cy = centre(band)
+            hs = [float(np.max((band[:, 0] - cx) * dx + (band[:, 1] - cy) * dy)) for dx, dy in dirs]
+            rs = [radius(i, j, hs[j], None if prev is None else prev[j], z) for j in range(segs)]
+            prev = rs
+            t = i / max(len(zs) - 1, 1)
+            verts += [Vector((cx + dx * r, cy + dy * r, z + (hem_lift(dx, dy, t) if hem_lift else 0.0))) for (dx, dy), r in zip(dirs, rs)]
+        shapes[kname] = verts
+    rings = len(zs)
+    me = bpy.data.meshes.new(name)
+    base = shapes["Basis"]
+    faces = [(i * segs + j, i * segs + (j + 1) % segs, (i + 1) * segs + (j + 1) % segs, (i + 1) * segs + j)
+             for i in range(rings - 1) for j in range(segs) if not (cut and cut(i, j))]
+    me.from_pydata([tuple(v) for v in base], [], faces)
+    me.update()
+    o = bpy.data.objects.new(name, me)
+    ctx.collection.objects.link(o)
+    uv = me.uv_layers.new()
+    for poly in me.polygons:
+        for li in poly.loop_indices:
+            vi = me.loops[li].vertex_index
+            uv.data[li].uv = ((vi % segs) / segs * uv_u, base[vi].z * uv_v)
+    o.shape_key_add(name="Basis", from_mix=False)
+    for kname, verts in shapes.items():
+        if kname == "Basis":
+            continue
+        k = o.shape_key_add(name=kname, from_mix=False)
+        for d, c in zip(k.data, verts):
+            d.co = c
+    groups = {}
+    for vi, c in enumerate(base):
+        for bone, w in weights(c.z, c.x).items():
+            if w <= 0.0:
+                continue
+            if bone not in groups:
+                groups[bone] = o.vertex_groups.new(name="mixamorig:" + bone)
+            groups[bone].add([vi], w, "REPLACE")
+    return o
+
+
+def lerp(a, b, t):
+    return a + (b - a) * t
+
+
+# ---- the kameez: a loose shirt to the knee (women: below it) with slits up the sides, sleeves to the wrist
+hem_z = knee_z - (0.09 if FEMALE else -0.01)
+cuff_x = wrist_x - 0.04
+armpit_z = shoulder.z - 0.11
+slit_z = hips_z - 0.03
+K_RINGS, K_SEGS = 22, 64
+kz = [armpit_z - (armpit_z - hem_z) * i / (K_RINGS - 1) for i in range(K_RINGS)]
+
+
+def kameez_r(i, j, h, prev, z):
+    t = i / (K_RINGS - 1)
+    want = h + 0.016 + 0.01 * t + 0.035 * smoothstep(slit_z, hem_z, z)      # room to move, flaring a little to the hem
+    return want if prev is None else max(want, prev * 0.975)                  # it hangs from the bust, only a little shaped at the waist
+
+
+def kameez_w(z, x):
+    if z >= hips_z:
+        return spine_weights(z)
+    leg = 0.5 * smoothstep(hips_z, hem_z, z) * min(1.0, abs(x) / 0.12)
+    return {"Hips": 1.0 - leg, ("LeftUpLeg" if x > 0 else "RightUpLeg"): leg}
+
+
+slit = {0, K_SEGS - 1, K_SEGS // 2 - 1, K_SEGS // 2}        # the faces either side of +x and -x
+
+
+def kameez_cut(i, j):
+    return kz[i + 1] < slit_z and j in slit
+
+
+body_tube = tube("kameez_body", kz, K_SEGS, lambda c, z: abs(c.x) < shoulder.x + 0.01, lambda b: (0.0, float(np.mean(b[:, 1]))),
+                 kameez_r, kameez_w, kameez_cut, uv_u=8.0)
+upper = shell(body, lambda c: armpit_z - 0.045 < c.z < neck_z - 0.028 and abs(c.x) < cuff_x, "kameez_upper",
+              lambda c: 0.012 + 0.014 * smoothstep(shoulder.x + 0.02, cuff_x, abs(c.x)), 6.0, smooth=2)   # sleeves a bit loose at the cuff
+kameez_top = join([upper, body_tube], f"Wear_{KAMEEZ}_Tops")
+
+# ---- the shalwar: close under the kameez, then wide legs falling from the knee, gathered at the ankle
+s_top = shell(body, lambda c: hem_z - 0.12 < c.z < hips_z + 0.06 and abs(c.x) < 0.34, "shalwar_top", 0.012, 6.0, smooth=2)
+S_RINGS, S_SEGS = 16, 32
+legs = []
+for side in (1, -1):
+    sz = [hem_z - 0.06 - (hem_z - 0.06 - (ankle_z + 0.03)) * i / (S_RINGS - 1) for i in range(S_RINGS)]
+
+    def shalwar_r(i, j, h, prev, z, sz=sz):
+        gather = smoothstep(ankle_z + 0.16, ankle_z + 0.04, z)              # drawn in to the ankle cuff
+        pleat = 1.0 + 0.07 * math.sin(j * math.tau * 5 / S_SEGS + i * 0.7) * (1.0 - gather)
+        loose = h + 0.03 + 0.03 * smoothstep(sz[0], sz[0] - 0.15, z)
+        r = loose if prev is None else max(loose, prev * (1.0 if gather == 0 else 0.0) + loose * (gather > 0))
+        return lerp(r * pleat, h + 0.012, gather)
+
+    def shalwar_w(z, x, side=side):
+        lo = smoothstep(knee_z + 0.06, knee_z - 0.06, z)
+        nm = "Left" if side > 0 else "Right"
+        return {nm + "UpLeg": 1.0 - lo, nm + "Leg": lo}
+
+    legs.append(tube(f"shalwar_leg{side}", sz, S_SEGS, lambda c, z, side=side: c.x * side > 0.01 and abs(c.x) < 0.34,
+                     lambda b: (float(np.mean(b[:, 0])), float(np.mean(b[:, 1]))), shalwar_r, shalwar_w))
+shalwar = join([s_top] + legs, f"Wear_{KAMEEZ}_Bottoms")
+delete_group(KAMEEZ, lambda c: (hips_z + 0.01 < c.z < neck_z - 0.05 and abs(c.x) < cuff_x - 0.03)
+             or (ankle_z + 0.06 < c.z <= hips_z + 0.01 and abs(c.x) < 0.34))
+custom_wear = {KAMEEZ: (kameez_top, shalwar)}
+# the mascot suit: a fleece onesie from the neck to the wrists and ankles, for the animal and mascot
+# costumes (the game paints it fur, scales or wool and puts their head on)
+onesie_top = shell(body, lambda c: hips_z - 0.03 < c.z < neck_z - 0.012 and abs(c.x) < wrist_x - 0.012, "Wear_onesie_Tops",
+                   lambda c: 0.017 + 0.006 * smoothstep(shoulder.x, wrist_x, abs(c.x)), 6.0, smooth=3)
+onesie_bottom = shell(body, lambda c: ankle_z + 0.004 < c.z < hips_z + 0.02 and abs(c.x) < 0.34, "Wear_onesie_Bottoms",
+                      lambda c: 0.018 + 0.008 * smoothstep(knee_z, ankle_z + 0.05, c.z), 6.0, smooth=3)
+delete_group("onesie", lambda c: ankle_z + 0.03 < c.z < neck_z - 0.035 and abs(c.x) < wrist_x - 0.045)
+custom_wear["onesie"] = (onesie_top, onesie_bottom)
+extras_wear = []
+if FEMALE:
+    # the hijab: wrapped round the head with room over the crown and a fuller back, the face framed, then
+    # draped over the neck, shoulders and chest
+    chin_z = mouth_z - 0.05
+
+    def face_oval(c):
+        return c.y < head_mid_y - 0.005 and abs(c.x) < 0.064 and chin_z + 0.004 < c.z < eye_z + 0.048
+    wrap = shell(body, lambda c: c.z > chin_z - 0.01 and abs(c.x) < 0.2 and not face_oval(c), "hijab_wrap",
+                 lambda c: 0.014 + 0.012 * smoothstep(eye_z - 0.02, eye_z + 0.1, c.z) + 0.03 * smoothstep(head_mid_y, head_mid_y + 0.09, c.y),
+                 6.0, smooth=6)
+    H_RINGS, H_SEGS = 16, 64
+
+    def hem_lift(dx, dy, t):
+        """The drape is longer down the front and back than over the arms: a rounded hem."""
+        return dx * dx * 0.11 * smoothstep(0.25, 1.0, t)
+    drape_bot = chest_z - (0.04 if FEMALE else 0.0)
+    hz = [chin_z + 0.01 - (chin_z + 0.01 - drape_bot) * i / (H_RINGS - 1) for i in range(H_RINGS)]
+
+    def drape_r(i, j, h, prev, z):
+        if z > shoulder.z + 0.03:                       # wrapped snugly under the chin and round the neck
+            return h + 0.016
+        want = h + 0.02 + 0.015 * i / (H_RINGS - 1)     # then over the shoulders, falling from them
+        return want if prev is None else max(want, prev)
+
+    def drape_w(z):
+        t = smoothstep(chin_z, drape_bot, z)
+        return {"Neck": 1.0 - t, "Spine2": t}
+    drape = tube("hijab_drape", hz, H_SEGS, lambda c, z: abs(c.x) < shoulder.x + 0.03,
+                 lambda b: (0.0, float(np.mean(b[:, 1]))), drape_r, lambda z, x: drape_w(z), uv_u=6.0, hem_lift=hem_lift)
+    hijab = join([wrap, drape], "Hijab")
+    extras_wear = [hijab]
+
+
+# the face as its own mesh (the game measures it to fit hats, glasses and beards)
 face = partition(body, lambda f, dl: all(v[dl].get(head_gi, 0.0) > 0.5 for v in f.verts), "Face")
 
 
 # ---------------------------------------------------------------- facial hair and glasses, fitted to this face
 # (hidden unless the person has them: vrm_rig.gd _real_variety)
-import numpy as np
-
-
 def strand_texture(name, size=256, seed=1):
     """Short dark hair strands on a clear background (the game tints them the person's hair colour)."""
     rng = np.random.default_rng(seed)
@@ -209,39 +575,11 @@ def strand_texture(name, size=256, seed=1):
     return img
 
 
-def shell(src, keep, name, lift, uv_scale=14.0):
-    """A copy of the faces of src whose verts all pass keep(co), pushed out along the normals by lift
-    (every shape key too), with a flat front-on UV for the strand texture."""
-    o = src.copy(); o.data = src.data.copy(); o.name = name
-    ctx.collection.objects.link(o)
-    bm = bmesh.new(); bm.from_mesh(o.data)
-    bm.normal_update()
-    gone = [f for f in bm.faces if not all(keep(v.co) for v in f.verts)]
-    bmesh.ops.delete(bm, geom=gone, context="FACES")
-    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
-    bm.normal_update()
-    for v in bm.verts:
-        n = v.normal.copy()
-        v.co += n * lift
-        for layer in bm.verts.layers.shape.values():
-            v[layer] += n * lift
-    uv = bm.loops.layers.uv.active or bm.loops.layers.uv.new()
-    for f in bm.faces:
-        for l in f.loops:
-            l[uv].uv = (l.vert.co.x * uv_scale, l.vert.co.z * uv_scale)
-    bm.to_mesh(o.data); bm.free()
-    return o
-
-
 fv = [face.matrix_world @ v.co for v in face.data.vertices]
-nose = min(fv, key=lambda c: c.y)                       # the nose tip sticks out furthest (the person faces -Y)
-eyes_w = [eyes.matrix_world @ v.co for v in eyes.data.vertices]
 eye_l = sum((c for c in eyes_w if c.x > 0), Vector()) / max(1, sum(1 for c in eyes_w if c.x > 0))
 eye_r = sum((c for c in eyes_w if c.x < 0), Vector()) / max(1, sum(1 for c in eyes_w if c.x < 0))
 eye_z = (eye_l.z + eye_r.z) / 2
-head_mid_y = (min(c.y for c in fv) + max(c.y for c in fv)) / 2
 nose_base = nose.z - 0.018
-mouth_z = nose.z - 0.045
 print("face landmarks: nose", tuple(round(x, 3) for x in nose), "eyes z", round(eye_z, 3), "mid y", round(head_mid_y, 3))
 
 
@@ -343,15 +681,45 @@ def islands(o):
     return out
 
 
-hips_z = (rig.matrix_world @ rig.data.bones["mixamorig:Hips"].head_local).z
-top_faces = set()
-parts = islands(suit)
-for idx, z in parts:
-    if z > hips_z:
-        top_faces |= idx
-print("suit islands", [(len(i), round(z, 2)) for i, z in parts], "hips", round(hips_z, 2))
-bottoms = partition(suit, lambda f, dl: f.index not in top_faces, "Bottoms")
-suit.name = "Tops"
+pieces = {}     # outfit id -> (tops, bottoms)
+for wid, o in wear.items():
+    top_faces = set()
+    isl = islands(o)
+    for idx, z in isl:
+        if z > hips_z:
+            top_faces |= idx
+    print("outfit", wid, "islands", [(len(i), round(z, 2)) for i, z in isl])
+    b_ = partition(o, lambda f, dl: f.index not in top_faces, f"Wear_{wid}_Bottoms")
+    o.name = f"Wear_{wid}_Tops"
+    pieces[wid] = (o, b_)
+if FEMALE:     # the blouse comes with a short skirt: office women wear it with the tee outfit's trousers
+    tb = pieces["tee"][1]
+    bpy.data.objects.remove(pieces["blouse"][1], do_unlink=True)
+    nb = tb.copy(); nb.data = tb.data.copy(); ctx.collection.objects.link(nb)
+    nb.name = "Wear_blouse_Bottoms"
+    pieces["blouse"] = (pieces["blouse"][0], nb)
+    gt, gb = body.vertex_groups["Delete." + WEAR["tee"]], body.vertex_groups["Delete." + WEAR["blouse"]]
+    legs = [v.index for v in body.data.vertices if v.co.z < hips_z and any(g.group == gt.index for g in v.groups)]
+    gb.add(legs, 1.0, "REPLACE")
+
+
+# the body, split by which outfits cover it: "BodyHide_<id+id>" pieces the game hides under those outfits
+masks = {wid: body.vertex_groups["Delete." + a].index for wid, a in WEAR.items()}
+masks[KAMEEZ] = body.vertex_groups["Delete." + KAMEEZ].index
+masks["onesie"] = body.vertex_groups["Delete.onesie"].index
+
+
+def covered_by(f, dl):
+    return tuple(sorted(w for w, gi in masks.items() if any(v[dl].get(gi, 0.0) > 0.0 for v in f.verts)))
+
+
+bm_ = bmesh.new(); bm_.from_mesh(body.data); dl_ = bm_.verts.layers.deform.active
+sigs = sorted({covered_by(f, dl_) for f in bm_.faces} - {()})
+bm_.free()
+body_pieces = []
+for sig in sigs:
+    body_pieces.append(partition(body, lambda f, dl, sig=sig: covered_by(f, dl) == sig, "BodyHide_" + "+".join(sig)))
+print("body pieces", [p.name for p in body_pieces])
 
 
 # ---------------------------------------------------------------- simple materials the game understands
@@ -403,8 +771,98 @@ if not FEMALE:
 for h, o in hairs.items():
     plain_material(o, "Hair", alpha=True, size=512)
     o.name = "Hair_" + h          # the game shows one of these (vrm_rig.gd REAL_HAIR)
-plain_material(suit, "Tops")
-plain_material(bottoms, "Bottoms")
+def piece_mean(o, img):
+    """Mean brightness of img where o's UVs land (one garment of a shared texture)."""
+    w, h = img.size
+    px = np.array(img.pixels[:], np.float32).reshape(h, w, 4)
+    uv = o.data.uv_layers.active.data
+    xs = np.array([int((l.uv[0] % 1.0) * (w - 1)) for l in uv]); ys = np.array([int((l.uv[1] % 1.0) * (h - 1)) for l in uv])
+    lum = px[..., 0] * 0.299 + px[..., 1] * 0.587 + px[..., 2] * 0.114
+    return float(lum[ys, xs].mean()), px, lum, xs, ys
+
+
+def blur(a, r):
+    """Box blur (three passes: near enough Gaussian) of a 2D array."""
+    for _ in range(3):
+        for ax in (0, 1):
+            c = np.cumsum(np.pad(a, [(r + 1, r) if i == ax else (0, 0) for i in range(2)], mode="edge"), axis=ax)
+            a = (np.take(c, range(2 * r + 1, c.shape[ax]), axis=ax) - np.take(c, range(0, c.shape[ax] - 2 * r - 1), axis=ax)) / (2 * r + 1)
+    return a
+
+
+import tempfile
+TMP = tempfile.mkdtemp(prefix="mhvrm_")
+
+
+def saved(img, size=None):
+    """img written to its own PNG: the VRM exporter takes an image's file, not its pixels in memory."""
+    if size and max(img.size) > size:
+        img.scale(size, size)
+    img.filepath_raw = os.path.join(TMP, img.name.replace("/", "_") + ".png")
+    img.file_format = "PNG"
+    img.save()
+    return img
+
+
+def cloth(o, name, size=1024, delogo=False, plain=False):
+    """A garment for the game: its texture turned grey with the average at 0.75, so the person's colour
+    (vrm_rig.gd) comes out as that colour with the fabric's weave, folds and seams still showing."""
+    m = plain_material(o, name, size=size)
+    texn = [n for n in m.node_tree.nodes if n.type == "TEX_IMAGE"]
+    if not texn:
+        return m
+    img = texn[0].image.copy(); img.name = o.name + "_tex"
+    if max(img.size) > size:
+        img.scale(size, size)
+    mean, px, lum, xs, ys = piece_mean(o, img)
+    if delogo:   # printed logos: anything far from the garment's usual colour gets its usual shade
+        med = np.median(px[ys, xs, :3], axis=0)
+        far = np.linalg.norm(px[..., :3] - med, axis=-1) > 0.22
+        lum = np.where(far, float(np.median(lum[ys, xs])), lum)
+        mean = float(lum[ys, xs].mean())
+    if plain:    # keep the folds and seams (broad shading), lose the printed stripes (fine detail)
+        used = (px[..., 3] > 0.5).astype(np.float32) if px[..., 3].min() < 0.5 else (lum > 0.03).astype(np.float32)
+        r = max(2, img.size[0] // 160)
+        lum = blur(lum * used, r) / np.maximum(blur(used, r), 1e-3)
+        lum += np.random.default_rng(5).normal(0, 0.006, lum.shape)
+        mean = float(lum[ys, xs].mean())
+    g = np.clip(lum * (0.75 / max(mean, 0.05)), 0.0, 1.0)
+    px[..., 0] = px[..., 1] = px[..., 2] = g
+    img.pixels = px.ravel()
+    texn[0].image = saved(img)
+    return m
+
+
+def fabric(name, seed):
+    """A plain woven cotton for the garments made here (grey; the game tints it)."""
+    rng = np.random.default_rng(seed)
+    n = 256
+    x = np.arange(n)
+    weave = 0.04 * np.sin(x[None, :] * math.pi / 2) * np.sin(x[:, None] * math.pi / 2)
+    noise = rng.normal(0, 0.025, (n, n))
+    g = np.clip(0.75 + weave + noise, 0, 1).astype(np.float32)
+    img = bpy.data.images.new(name, n, n)
+    px = np.ones((n, n, 4), np.float32); px[..., 0] = px[..., 1] = px[..., 2] = g
+    img.pixels = px.ravel(); saved(img)
+    m = bpy.data.materials.new(name); m.use_nodes = True
+    nt = m.node_tree; b = nt.nodes["Principled BSDF"]; b.inputs["Roughness"].default_value = 0.85
+    t = nt.nodes.new("ShaderNodeTexImage"); t.image = img
+    nt.links.new(t.outputs["Color"], b.inputs["Base Color"])
+    m.use_backface_culling = False
+    return m
+
+
+for wid, (tp, bt) in pieces.items():
+    cloth(tp, "Tops", size=512, delogo=wid in TEES, plain=wid in PLAIN)
+    cloth(bt, "Bottoms", size=512)
+    tp.name, bt.name = f"Wear_{wid}_Tops", f"Wear_{wid}_Bottoms"
+for wid, (tp, bt) in custom_wear.items():
+    for o, mname, seed in ((tp, "Tops", 1), (bt, "Bottoms", 2)):
+        nm = o.name
+        o.data.materials.clear(); o.data.materials.append(fabric(mname, seed)); o.name = nm
+for o in extras_wear:      # the hijab: its own colour (the "Hijab" tint)
+    nm = o.name
+    o.data.materials.clear(); o.data.materials.append(fabric(nm, 3)); o.name = nm
 plain_material(shoes, "Shoes", size=512)
 print("tris", {o.name: sum(len(p.vertices) - 2 for p in o.data.polygons) for o in bpy.data.objects if o.type == "MESH"})
 bpy.ops.wm.save_as_mainfile(filepath=OUT.replace(".vrm", ".blend"))
