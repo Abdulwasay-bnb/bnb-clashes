@@ -43,6 +43,14 @@ const LOBBY_SHIFT := {0: Vector2(16.0, -32.0)}
 ## The rooftop jump: by the railing on the sunset lounge's west edge (a shortcut down to the parking).
 const JUMP := Vector2(210.2, 12.0)
 const LEAP := Vector2(210.2, 8.2)          # the no-parachute jump, just north of the parachute pad
+## The helipad: a deck on a plant room in the strip between the smoking area and the roof garden,
+## with a flight of stairs up its west side. The helicopter stands on it (OfficeRides).
+const HELI_DECK := Rect2(256.0, -3.5, 14.0, 7.0)
+const HELI_STAIRS := Rect2(251.6, -0.8, 4.4, 1.6)    # up from west to east
+const HELI_STEPS := 14
+const DECK_H := 2.38                                 # 14 steps of 0.17
+const HELI_PAD := Vector2(264.0, 0.0)               # where the helicopter stands (its middle)
+const HELI_BOARD := Vector2(258.6, 0.0)             # where you stand to get in (in front of its nose)
 
 const ROOMS := [
 	# 4th floor: Development and every other department
@@ -174,6 +182,9 @@ static func has_down(level: int) -> bool:
 
 ## How high the floor is at p: up the flight up, down the flight down, else 0.
 static func stair_y(p: Vector2) -> float:
+	if p.x > 250.0 and p.x < 272.0:
+		var hy := heli_y(p)
+		if hy > 0.0: return hy
 	var l := level_of(p.x)
 	var q := p - lobby(l, Vector2.ZERO)
 	if q.x < FLIGHT_X or q.x > LAND_X: return 0.0
@@ -181,6 +192,28 @@ static func stair_y(p: Vector2) -> float:
 	if has_up(l) and q.y >= UP_Z.x and q.y <= UP_Z.y: return h
 	if has_down(l) and q.y >= DOWN_Z.x and q.y <= DOWN_Z.y: return -h
 	return 0.0
+
+
+## How high the helipad's deck and stairs are at p (0 elsewhere).
+static func heli_y(p: Vector2) -> float:
+	if HELI_DECK.has_point(p): return DECK_H
+	if HELI_STAIRS.has_point(p):
+		var k := floorf((p.x - HELI_STAIRS.position.x) / (HELI_STAIRS.size.x / HELI_STEPS))
+		return minf(k + 1.0, HELI_STEPS) * (DECK_H / HELI_STEPS)
+	return 0.0
+
+
+## The helipad's railings (open at the top of the stairs), the stairs' sides, the parked helicopter.
+static func heli_walls() -> Array:
+	var d := HELI_DECK; var st := HELI_STAIRS
+	return [Rect2(d.position.x, d.position.y - 0.1, d.size.x, 0.2), Rect2(d.position.x, d.end.y - 0.1, d.size.x, 0.2),
+		Rect2(d.end.x - 0.1, d.position.y, 0.2, d.size.y),
+		Rect2(d.position.x - 0.1, d.position.y, 0.2, st.position.y - d.position.y), Rect2(d.position.x - 0.1, st.end.y, 0.2, d.end.y - st.end.y),
+		Rect2(st.position.x, st.position.y - 0.15, st.size.x, 0.15), Rect2(st.position.x, st.end.y, st.size.x, 0.15)]
+
+
+static func heli_body() -> Rect2:     # the parked helicopter's cabin and boom
+	return Rect2(HELI_PAD.x - 1.6, -0.8, 7.4, 1.6)
 
 
 ## Walking on (east) off the end of a landing: [the level you get to, where you arrive] or [].
@@ -408,6 +441,8 @@ static func stations() -> Array:
 			box = Rect2(vp.x - 0.95, vp.y - 2.15, 1.9, 4.3) if car else Rect2(vp.x - 0.2, vp.y - 0.95, 0.4, 1.9)})   # get in from any side
 	# the parachute jump off the rooftop's west edge, down to the parking
 	out.append({p = JUMP, face = Vector2(-1, 0), kind = "jump", name = "Parachute down to the parking", solo = true, game = "", hit = JUMP, hit_r = 1.4})
+	# the helicopter on its pad over the smoking area: fly it round the city
+	out.append({p = HELI_BOARD, face = Vector2(1, 0), kind = "heli", name = "Fly the helicopter", solo = true, game = "", hit = HELI_PAD, hit_r = 3.5})
 	# and the one without a parachute: a cartoon flop on the parking, then you're back up here
 	out.append({p = LEAP, face = Vector2(-1, 0), kind = "leap", name = "Jump (no parachute)", solo = true, game = "", hit = LEAP, hit_r = 1.2})
 	return out
@@ -709,11 +744,78 @@ func _rooftop() -> void:
 		main.world.add_child(tank)
 		mg._box(Vector3(1.8, 0.2, 1.8), mg._mat(Color(0.5, 0.5, 0.5), 0.8), Vector3(ox + 11.0, 0.1, 14.0 + k * 3.0))
 	_lounge_set()
+	_helipad()
 	# the smoking area: ashtray stands by each spot, a sign
 	for x in [256.6, 259.4, 264.6, 267.4]:
 		_ashtray(Vector2(x + 0.7, -17.5))
 	# grass in the garden
 	mg._box(Vector3(15.0, 0.05, 15.0), mg._mat(Color(0.25, 0.5, 0.22), 0.95), Vector3(262.0, 0.035, 12.0))
+
+
+## The helipad: a plant room with a deck on top (an H in a circle, edge lights, a railing),
+## stairs up from the west, a windsock and the sign.
+func _helipad() -> void:
+	var d := HELI_DECK; var st := HELI_STAIRS
+	var c := d.get_center()
+	var concrete := mg._tex_mat("concrete_tiles_02", Color(0.62, 0.62, 0.6), 0.4)
+	var plaster := mg._tex_mat("grey_plaster", Color(0.78, 0.76, 0.72), 0.4)
+	var steel := mg._mat(Color(0.75, 0.76, 0.78), 0.35); steel.metallic = 0.6
+	var yellow := mg._mat(Color(0.98, 0.78, 0.1), 0.5)
+	var white := mg._mat(Color(0.95, 0.95, 0.93), 0.6)
+	# the plant room under it: a door and louvres on its west face
+	mg._box(Vector3(d.size.x, DECK_H - 0.16, d.size.y), plaster, Vector3(c.x, (DECK_H - 0.16) / 2.0, c.y))
+	for z in [-2.2, 2.2]:
+		mg._box(Vector3(0.05, 1.9, 0.95), mg._mat(Color(0.35, 0.37, 0.4), 0.5, 0.4), Vector3(d.position.x - 0.02, 0.95, z))
+	for k in 4:
+		mg._box(Vector3(0.05, 0.06, 2.2), mg._mat(Color(0.3, 0.3, 0.32), 0.5), Vector3(d.end.x + 0.02, 0.6 + k * 0.22, -1.5))
+	# the deck: a slab with a yellow edge, the circle and the H
+	mg._box(Vector3(d.size.x + 0.3, 0.16, d.size.y + 0.3), concrete, Vector3(c.x, DECK_H - 0.08, c.y))
+	for z in [d.position.y + 0.08, d.end.y - 0.08]:
+		mg._box(Vector3(d.size.x, 0.012, 0.12), yellow, Vector3(c.x, DECK_H + 0.006, z))
+	mg._box(Vector3(0.12, 0.012, d.size.y), yellow, Vector3(d.end.x - 0.08, DECK_H + 0.006, c.y))
+	var ring := MeshInstance3D.new(); var tm := TorusMesh.new(); tm.inner_radius = 2.75; tm.outer_radius = 3.0; tm.rings = 48
+	ring.mesh = tm; ring.material_override = white; ring.position = Vector3(HELI_PAD.x, DECK_H + 0.002, 0.0); ring.scale = Vector3(1, 0.02, 1)
+	main.world.add_child(ring)
+	for z in [-1.0, 1.0]: mg._box(Vector3(2.6, 0.014, 0.35), white, Vector3(HELI_PAD.x, DECK_H + 0.007, z))
+	mg._box(Vector3(0.35, 0.014, 2.0), white, Vector3(HELI_PAD.x, DECK_H + 0.007, 0.0))
+	var lamp := mg._mat(Color(0.3, 1.0, 0.4), 0.3); lamp.emission_enabled = true; lamp.emission = Color(0.3, 1.0, 0.4); lamp.emission_energy_multiplier = 2.0
+	for x in [d.position.x + 0.3, c.x, d.end.x - 0.3]:
+		for z in [d.position.y + 0.3, d.end.y - 0.3]:
+			var l := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.07; sm.height = 0.1
+			l.mesh = sm; l.material_override = lamp; l.position = Vector3(x, DECK_H + 0.04, z)
+			main.world.add_child(l)
+	# the railing: posts and two rails, open where the stairs come up
+	for w in heli_walls().slice(0, 5):
+		var r: Rect2 = w
+		var long := r.size.x > r.size.y
+		var n := int((r.size.x if long else r.size.y) / 1.4) + 1
+		var len := r.size.x if long else r.size.y
+		for k in n + 1:
+			var t := r.position + (Vector2(len * k / n, r.size.y / 2.0) if long else Vector2(r.size.x / 2.0, len * k / n))
+			mg._box(Vector3(0.05, 1.05, 0.05), steel, Vector3(t.x, DECK_H + 0.52, t.y))
+		for y in [0.55, 1.05]:
+			var cc := r.get_center()
+			mg._box(Vector3(len if long else 0.045, 0.045, 0.045 if long else len), steel, Vector3(cc.x, DECK_H + y, cc.y))
+	# the stairs: solid concrete steps, a handrail each side
+	var run := st.size.x / HELI_STEPS
+	for k in HELI_STEPS:
+		var h := (k + 1) * (DECK_H / HELI_STEPS)
+		mg._box(Vector3(run, h, st.size.y), concrete, Vector3(st.position.x + run * (k + 0.5), h / 2.0, st.get_center().y))
+		mg._box(Vector3(0.04, 0.01, st.size.y), yellow, Vector3(st.position.x + run * k + 0.03, h + 0.005, st.get_center().y))
+	for z in [st.position.y - 0.08, st.end.y + 0.08]:
+		var a := Vector3(st.position.x, 1.0, z); var b2 := Vector3(st.end.x, DECK_H + 1.0, z)
+		var rail := mg._box(Vector3(a.distance_to(b2), 0.045, 0.045), steel, (a + b2) / 2.0)
+		rail.rotation.z = atan2(b2.y - a.y, b2.x - a.x)
+		for k in 3:
+			var q := a.lerp(b2, k / 2.0)
+			mg._box(Vector3(0.045, 1.0, 0.045), steel, Vector3(q.x, q.y - 0.5, z))
+	# a windsock on the deck's far corner, the sign at the foot of the stairs
+	mg._box(Vector3(0.06, 2.4, 0.06), steel, Vector3(d.end.x - 0.4, DECK_H + 1.2, d.position.y + 0.4))
+	var sock := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.07; cm.bottom_radius = 0.2; cm.height = 1.1
+	sock.mesh = cm; sock.material_override = mg._mat(Color(1.0, 0.45, 0.1), 0.7)
+	sock.position = Vector3(d.end.x - 0.95, DECK_H + 2.2, d.position.y + 0.4); sock.rotation.z = PI / 2 - 0.25
+	main.world.add_child(sock)
+	_label("HELIPAD\nUp the stairs · press E by the helicopter to fly", 40, Vector3(st.position.x - 0.4, 2.3, st.position.y - 0.9), Color(1.0, 0.85, 0.4), 0.006, 10)
 
 
 func _string_lights(a: Vector3, b: Vector3) -> void:

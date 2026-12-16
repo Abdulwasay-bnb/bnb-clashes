@@ -200,10 +200,12 @@ func tick(dt: float, me: Vector2, on_ground: bool) -> void:
 	# who's on the road: you, the others (walking or driving), and the traffic itself
 	var obs := []          # [pos, radius, heading or ZERO, car index or -1]
 	var driving: bool = String(main.my_act).begins_with("drive:")
-	obs.append([me, 2.2 if driving else 0.45, main.my_dir if driving else Vector2.ZERO, -1])
+	if not (OfficeRides.is_heli(main.my_act) and main.rides.alt > 3.0):     # flying over: they carry on under you
+		obs.append([me, 2.2 if driving else 0.45, main.my_dir if driving else Vector2.ZERO, -1])
 	for v in main.people.values():
 		var vp: Vector2 = v.pos
 		if vp.distance_to(me) > NEAR + 40.0: continue
+		if OfficeRides.is_heli(String(v.act)) and OfficeRides.heli_alt(String(v.act)) > 3.0: continue
 		obs.append([vp, 2.2 if String(v.act).begins_with("drive:") else 0.45, Vector2.ZERO, -1])
 	if main.npcs != null:
 		for q in main.npcs.near(me, NEAR + 40.0): obs.append([q, 0.45, Vector2.ZERO, -1])

@@ -420,6 +420,60 @@ def rickshaw():
     export("rickshaw")
 
 
+def heli():
+    """A light civilian helicopter (JetRanger-like): an egg-shaped cabin with a glass nose, the engine
+    on top, a tapering tail boom with fin and stabiliser, skids. The rotors are added in the game, so
+    they can spin. Front +Y; the main rotor's hub is at z 2.5, the tail rotor's at (0.16, -5.6, 1.95)."""
+    clear()
+    M = dict(paint=mat("paint", (0.93, 0.93, 0.92), 0.3, 0.2), trim=mat("trim", (0.05, 0.35, 0.62), 0.3, 0.2),
+             glass=mat("glass", (0.1, 0.14, 0.18), 0.05, 0.4), black=mat("black", (0.03, 0.03, 0.035), 0.6),
+             chrome=mat("chrome", (0.7, 0.71, 0.72), 0.2, 0.9), seat=mat("seat", (0.12, 0.1, 0.09), 0.7),
+             tail=mat("tail", (0.8, 0.05, 0.05), 0.3, 0.0, 1.5), nav=mat("nav", (0.1, 0.9, 0.2), 0.3, 0.0, 1.5))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=1, location=(0, 0.1, 1.2))
+    b = bpy.context.object; b.name = "cabin"; b.scale = (0.74, 1.55, 0.74); b.data.materials.append(M["paint"])
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=32, ring_count=16, radius=1, location=(0, 0.62, 1.4))
+    g = bpy.context.object; g.name = "canopy"; g.scale = (0.7, 1.1, 0.64); g.data.materials.append(M["glass"])
+    bm = bmesh.new(); bm.from_mesh(g.data)      # glass only on the front and the upper sides
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y < -0.35 or v.co.z < -0.45], context="VERTS")
+    bm.to_mesh(g.data); bm.free()
+    for sx in (-1, 1):     # side windows in the doors behind
+        box("win%d" % sx, (0.02, 0.62, 0.36), (sx * 0.715, -0.35, 1.42), M["glass"])
+        box("stripe%d" % sx, (0.02, 2.2, 0.1), (sx * 0.735, -0.1, 1.05), M["trim"])
+    box("belly", (1.0, 2.0, 0.2), (0, -0.05, 0.62), M["paint"], bevel=0.08)
+    # engine, exhaust and the mast
+    box("engine", (0.62, 1.5, 0.42), (0, -0.55, 1.98), M["paint"], bevel=0.12)
+    box("intake", (0.5, 0.05, 0.2), (0, 0.2, 2.05), M["black"])
+    cyl("exhaust", 0.09, 0.3, (0, -1.32, 2.0), M["black"], axis="Y", verts=12)
+    cyl("mast", 0.07, 0.38, (0, -0.25, 2.3), M["chrome"], axis="Z", verts=12)
+    cyl("hub", 0.16, 0.12, (0, -0.25, 2.5), M["black"], axis="Z", verts=16)
+    # tail boom: a cone from the cabin back to the fin
+    bpy.ops.mesh.primitive_cone_add(vertices=20, radius1=0.3, radius2=0.1, depth=4.6, location=(0, -3.3, 1.62),
+                                    rotation=(math.pi / 2 + 0.045, 0, 0))
+    t = bpy.context.object; t.name = "boom"; t.data.materials.append(M["paint"])
+    box("boom_stripe", (0.02, 3.8, 0.07), (0.2, -3.0, 1.6), M["trim"], rot=(0.045, 0, 0))
+    box("fin", (0.06, 0.55, 1.0), (0, -5.5, 2.05), M["trim"], rot=(-0.35, 0, 0), bevel=0.02)
+    box("fin_low", (0.06, 0.4, 0.45), (0, -5.55, 1.45), M["trim"], rot=(0.35, 0, 0), bevel=0.02)
+    box("stab", (1.5, 0.38, 0.05), (0, -4.6, 1.72), M["paint"], bevel=0.015)
+    for sx in (-1, 1): box("stab_end%d" % sx, (0.04, 0.32, 0.26), (sx * 0.75, -4.6, 1.78), M["trim"])
+    cyl("tr_hub", 0.06, 0.12, (0.1, -5.6, 1.95), M["black"], axis="X", verts=10)
+    joint("beacon", (0, -1.15, 2.22), 0.05, M["tail"])
+    joint("nav_r", (0.75, -4.6, 1.75), 0.03, M["nav"])
+    joint("nav_l", (-0.75, -4.6, 1.75), 0.03, M["tail"])
+    # skids and their struts
+    for sx in (-1, 1):
+        rod("skid%d" % sx, (sx * 0.88, -1.35, 0.06), (sx * 0.88, 1.35, 0.06), 0.045, M["chrome"], 10)
+        rod("skid_tip%d" % sx, (sx * 0.88, 1.35, 0.06), (sx * 0.88, 1.6, 0.22), 0.045, M["chrome"], 10)
+        for y in (0.85, -0.75):
+            rod("strut%d_%s" % (sx, y), (sx * 0.88, y, 0.06), (sx * 0.42, y, 0.66), 0.04, M["chrome"], 8)
+    for y in (0.85, -0.75): rod("cross%s" % y, (-0.42, y, 0.66), (0.42, y, 0.66), 0.04, M["chrome"], 8)
+    # inside: two seats in front, a bench behind, the controls
+    for sx in (-1, 1): box("seat%d" % sx, (0.42, 0.45, 0.12), (sx * 0.3, 0.55, 0.85), M["seat"], bevel=0.03)
+    box("bench", (1.1, 0.45, 0.12), (0, -0.4, 0.85), M["seat"], bevel=0.03)
+    box("panel", (0.8, 0.18, 0.22), (0, 1.05, 1.1), M["black"], rot=(0.5, 0, 0))
+    rod("cyclic", (0.3, 0.95, 0.72), (0.3, 1.05, 1.15), 0.015, M["black"], 6)
+    export("heli")
+
+
 ONLY = os.environ.get("ONLY", "")
 if ONLY:
     for name in ONLY.split(","):
@@ -427,4 +481,4 @@ if ONLY:
         else: globals()[name]()
 else:
     for st in STYLES: car(st)
-    bike(); rider(); rickshaw()
+    bike(); rider(); rickshaw(); heli()

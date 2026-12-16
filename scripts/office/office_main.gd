@@ -297,7 +297,7 @@ func _build_collision() -> void:
 		sim._wall_side(r[0], r[1], r[0], r[3], "w" in d)
 		sim._wall_side(r[2], r[1], r[2], r[3], "e" in d)
 	for l in OfficeFloors.LEVELS: sim.walls.append_array(OfficeFloors.stair_walls(l))
-	unseen = OfficeFloors.vehicle_walls()
+	unseen = OfficeFloors.vehicle_walls() + OfficeFloors.heli_walls() + [OfficeFloors.heli_body()]     # the helipad draws its own railing
 	sim.walls.append_array(unseen)
 	for d in decor:
 		if d.get("block", false):
@@ -854,6 +854,7 @@ func _act_label(act: String) -> String:
 			"present": return "presenting"
 			"arcade": return "playing " + String(GAMES[st.game].name).capitalize()
 	if act.begins_with("drive:"): return "driving" if OfficeRides.is_car(OfficeRides.vehicle_of(act)) else "riding a bike"
+	if OfficeRides.is_heli(act): return "flying the helicopter"
 	if act == "jump" or act == "chute": return "parachuting to the parking"
 	if act == "leap" or act == "flop" or act == "getup": return "jumping off the roof (no parachute)"
 	return ""
@@ -976,6 +977,10 @@ func _do(act: String) -> void:
 	if act.begins_with("st:") and String(stations[int(act.substr(3))].kind) == "jump":
 		my_pos = OfficeFloors.JUMP; my_dir = Vector2(-1, 0)
 		target = Vector2.INF; pending = ""; _set_act("jump"); return
+	if act.begins_with("st:") and String(stations[int(act.substr(3))].kind) == "heli":     # into the helicopter on the pad
+		my_pos = OfficeFloors.HELI_PAD; my_dir = Vector2(-1, 0)
+		rides.alt = OfficeFloors.DECK_H; rides.heli_v = Vector2.ZERO
+		target = Vector2.INF; pending = ""; _set_act("heli:%d" % roundi(rides.alt * 10.0)); return
 	if act.begins_with("st:") and String(stations[int(act.substr(3))].kind) == "leap":
 		my_pos = OfficeFloors.LEAP; my_dir = Vector2(-1, 0)
 		target = Vector2.INF; pending = ""; _set_act("leap"); return
@@ -1044,6 +1049,7 @@ func _stand_spot(p: Vector2, face: Vector2) -> Vector2:
 
 
 func _act_key() -> void:
+	if OfficeRides.is_heli(my_act): _leave_heli(); return
 	if my_act.begins_with("sit:") or my_act.begins_with("st:") or my_act.begins_with("drive:"): _stand_up(); return
 	if OfficeRides.airborne(my_act): return
 	var n := _nearby()
@@ -1066,6 +1072,9 @@ func _update_prompt() -> void:
 		can = true
 	elif my_act.begins_with("drive:"):
 		text = "Park and get out  ·  W/S drive, A/D steer"; can = true
+	elif OfficeRides.is_heli(my_act):
+		if rides.landed(my_pos): text = "Get out  ·  Space to take off"; can = true
+		else: text = "Space up · C down · W/S fly · A/D turn  ·  land to get out"
 	elif OfficeRides.airborne(my_act):
 		text = ""
 	elif not my_moving:
@@ -1476,6 +1485,7 @@ func _keys() -> Vector2:
 ## camera chasing it flickered side to side when walking left or right.
 func _move(dt: float) -> void:
 	if my_act.begins_with("drive:"): _drive(dt)
+	elif OfficeRides.is_heli(my_act): _fly(dt)
 	elif OfficeRides.airborne(my_act): _jump_tick()
 	else: _walk(dt)
 	# an emote plays once (a dance twice), then you're back to standing
@@ -1559,6 +1569,39 @@ func _drive(dt: float) -> void:
 	my_moving = absf(rides.speed) > 0.3
 
 
+## Flying the helicopter (OfficeRides.fly). Your height goes out in your act ("heli:<dm>").
+var _fake_up := 0.0       # desktop checks: --fly=secs holds Space that long, --fly=up,down then C
+var _fake_down := 0.0
+func _fly(dt: float) -> void:
+	target = Vector2.INF; pending = ""
+	var mv := _keys()
+	if picker != null and picker.visible: mv = Vector2.ZERO
+	var up := 0.0
+	if _fake_up > 0.0: _fake_up -= dt; up = 1.0
+	elif _fake_down > 0.0: _fake_down -= dt; up = -1.0
+	elif get_window().has_focus():
+		if Input.is_physical_key_pressed(KEY_SPACE): up += 1.0
+		if Input.is_physical_key_pressed(KEY_C) or Input.is_physical_key_pressed(KEY_SHIFT): up -= 1.0
+	var r := rides.fly(dt, my_pos, my_dir, mv, up)
+	my_pos = r[0]; my_dir = r[1]
+	if int(r[2]) >= 0:      # out over the city / back onto the rooftop: a quick fade
+		level = int(r[2]); floors.show_level(level); cam.position = Vector3.ZERO
+		fade.color = Color(INK, 1.0)
+		create_tween().tween_property(fade, "color", Color(INK, 0.0), 0.4)
+	my_moving = rides.heli_v.length() > 0.3
+	var a := "heli:%d" % roundi(rides.alt * 10.0)
+	if a != my_act: my_act = a      # not _set_act: the act's clock keeps the rotors turning
+
+
+## Getting out of the helicopter once it's down: it goes back to its pad.
+func _leave_heli() -> void:
+	if not rides.landed(my_pos): return
+	var q := OfficeFloors.HELI_BOARD if OfficeFloors.HELI_DECK.has_point(my_pos) else _stand_spot(my_pos, my_dir)
+	if q == Vector2.INF: return
+	my_pos = q; rides.heli_v = Vector2.ZERO
+	_set_act("")
+
+
 ## The rooftop jump, then coming down over the parking (OfficeRides): the act's clock runs it.
 func _jump_tick() -> void:
 	my_moving = false; target = Vector2.INF; pending = ""
@@ -1593,6 +1636,8 @@ func _driven(others_only := false) -> Dictionary:
 	for id in people:
 		var vi := OfficeRides.vehicle_of(String(people[id].act))
 		if vi >= 0: out[vi] = true
+		if OfficeRides.is_heli(String(people[id].act)): out["heli"] = true
+	if OfficeRides.is_heli(my_act): out["heli"] = true
 	if not others_only:
 		var mine := OfficeRides.vehicle_of(my_act)
 		if mine >= 0: out[mine] = true
@@ -1717,11 +1762,13 @@ func _process(dt: float) -> void:
 	if close_cam != Vector3.ZERO:
 		cam.position = my_rig.position + close_cam
 		cam.look_at(my_rig.position + Vector3(0, 1.35, 0)); return
+	var flying := OfficeRides.is_heli(my_act)
 	if fpp:
-		_fpp_camera(dt, C, my_up); return
+		_fpp_camera(dt, C, 0.0 if flying else my_up); return
 	# the camera follows you smoothly at a fixed angle: it never turns, so walking sideways can't make it swing
-	var off := Vector3(0, 11.0, 7.5) * zoom
+	var off := Vector3(0, 11.0, 7.5) * zoom * (2.0 if flying else 1.0)
 	var want := V(my_pos, my_up * 0.7 + OfficeFloors.stair_y(my_pos) * 0.8) + off
+	if flying: want = V(my_pos, rides.alt) + off
 	if cam.position == Vector3.ZERO or cam.position.distance_to(want) > 30.0: cam.position = want    # arriving, or another level
 	else: cam.position = cam.position.lerp(want, 1.0 - exp(-dt * 8.0))
 	cam.look_at(cam.position - off + Vector3(0, 0.8, 0), Vector3.UP)
@@ -1733,7 +1780,7 @@ func _process(dt: float) -> void:
 var _fpp_act := ""
 var _eye_y := 0.0
 func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
-	var driving := my_act.begins_with("drive:")
+	var driving := my_act.begins_with("drive:") or OfficeRides.is_heli(my_act)
 	var seated := my_act.begins_with("sit:") or my_act.begins_with("st:")
 	if my_act != _fpp_act:      # sitting down, at a station or getting in a car: look the way you now face
 		_fpp_act = my_act
@@ -1851,6 +1898,10 @@ func _start_demo() -> void:
 				people[k[0]].act = k[1]; people[k[0]].pos = k[2]; people[k[0]].goal = k[2]; people[k[0]].dir = k[3]; people[k[0]].act_t = 0.0
 				if k[1] == "chute": people[k[0]].act_t = -1.6     # mid-way down when the picture is taken
 		if a.begins_with("--wait="): _jump_wait = float(a.substr(7))
+		if a.begins_with("--fly="):
+			var fl := a.substr(6).split(",")
+			_do("st:%d" % _station_of("heli", 0)); _fake_up = float(fl[0]); _fake_down = float(fl[1]) if fl.size() > 1 else 0.0
+		if a == "--get-out": _press_e_later(14.0)
 		if a.begins_with("--keys="): _fake_keys = a.substr(7)          # --keys=w,1.5;d,0.6: hold W 1.5 s, then D 0.6 s
 		if a.begins_with("--click="):     # walk / drive towards a map point, as a click would
 			var cz := a.substr(8).split(",")

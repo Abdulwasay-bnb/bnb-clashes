@@ -43,10 +43,133 @@ var speed := 0.0              # yours, while driving
 var backing := false          # driving to a tapped spot: backing up to turn round
 var bumped := false
 var back_t := 0.0            # back up at least this long (out of a bay) before turning to drive on
+var helis := {}               # person key -> the helicopter they're flying
+var heli_parked: Node3D       # the one on the rooftop pad, hidden while someone has it out
+var alt := 0.0                # yours, while flying: height above the level's floor (m)
+var heli_v := Vector2.ZERO    # yours: ground speed (m/s)
 
 
 func setup(m) -> void:
 	main = m; floors = m.floors; mg = m.mg
+	heli_parked = _heli()
+	heli_parked.position = Vector3(OfficeFloors.HELI_PAD.x, OfficeFloors.DECK_H, OfficeFloors.HELI_PAD.y)
+	heli_parked.rotation.y = PI / 2      # nose to the west, towards the stairs
+
+
+# ---------------------------------------------------------------- the helicopter
+const HELI_MAX := 34.0        # ~120 km/h
+const HELI_TURN := 1.5        # rad/s
+const CLIMB := 7.0            # m/s up or down
+const ROOF_H := 19.0          # the plaza's roof over the parking (level 0), where the rooftop really is
+const CEILING := 160.0
+const ROOF_OUT := 12.0        # climbing this high over the rooftop takes you out over the city
+const ROOF_IN := 8.0          # coming down to this over the plaza's roof brings you back onto it
+const PLAZA := Rect2(OfficeFloors.PX - 31.0, -22.5, 62.0, 10.5)     # the plaza's footprint on level 0
+
+
+static func is_heli(act: String) -> bool:
+	return act == "heli" or act.begins_with("heli:")
+
+
+## A flier's height from their act: "heli:<decimetres>".
+static func heli_alt(act: String) -> float:
+	return float(act.substr(5)) / 10.0 if act.begins_with("heli:") else OfficeFloors.DECK_H
+
+
+## The rooftop (level 5) and the plaza's roof over the parking (level 0) are the same place.
+static func roof_to_city(p: Vector2) -> Vector2:
+	return Vector2(p.x - float(OfficeFloors.X[5]) + OfficeFloors.PX, PLAZA.get_center().y + p.y * PLAZA.size.y / 44.0)
+
+
+static func city_to_roof(p: Vector2) -> Vector2:
+	return Vector2(p.x - OfficeFloors.PX + float(OfficeFloors.X[5]), clampf((p.y - PLAZA.get_center().y) * 44.0 / PLAZA.size.y, -19.0, 19.0))
+
+
+## The ground under a flier: the helipad's deck or the roof up there, the street down here.
+static func ground_at(p: Vector2) -> float:
+	return OfficeFloors.stair_y(p) if OfficeFloors.level_of(p.x) == 5 else 0.0
+
+
+## Flying, one frame: keys turn (A/D), fly forward and back (W/S), Space climbs, C or Shift comes down.
+## Returns [position, heading, level change or -1]. Over the rooftop, climbing out moves you over the
+## plaza in the city; coming down over the plaza puts you back on the rooftop.
+func fly(dt: float, pos: Vector2, dir: Vector2, mv: Vector2, up: float) -> Array:
+	var ground := ground_at(pos)
+	var landed := alt <= ground + 0.05
+	if not landed: dir = dir.rotated(mv.x * HELI_TURN * dt).normalized()
+	var want := Vector2.ZERO if landed else dir * (-mv.y) * HELI_MAX
+	heli_v = heli_v.move_toward(want, (9.0 if want != Vector2.ZERO else 6.0) * dt)
+	alt = clampf(alt + up * CLIMB * dt, ground, CEILING)
+	if alt <= ground + 0.05: heli_v = heli_v.move_toward(Vector2.ZERO, 30.0 * dt)
+	pos += heli_v * dt
+	var lv := OfficeFloors.level_of(pos.x)
+	if lv == 5:
+		var roof := Rect2(209.0, -21.0, 62.0, 42.0)
+		if alt > ROOF_OUT or not roof.has_point(pos):      # out over the city
+			var q := roof_to_city(pos)
+			if alt <= ROOF_OUT and PLAZA.has_point(q):       # off the roof's long side: just past the plaza's
+				q.y = PLAZA.end.y + 0.5 if pos.y > 0.0 else PLAZA.position.y - 0.5
+			alt += ROOF_H
+			return [q, dir, 0]
+	elif lv == 0:
+		if PLAZA.has_point(pos) and alt < ROOF_H + ROOF_IN and up < 0.0:      # back down onto the rooftop
+			alt = maxf(alt - ROOF_H, 0.5)
+			return [city_to_roof(pos), dir, 5]
+		if PLAZA.has_point(pos) and alt < ROOF_H + 0.5: alt = ROOF_H + 0.5     # don't sink into the plaza
+		pos = pos.clamp(Vector2(OfficeFloors.PX - 1400.0, -1600.0), Vector2(OfficeFloors.PX + 1400.0, 1600.0))
+	return [pos, dir, -1]
+
+
+func landed(pos: Vector2) -> bool:
+	return alt <= ground_at(pos) + 0.05
+
+
+## A helicopter: the model (tools/make_vehicles.py) with a main and a tail rotor that spin.
+func _heli() -> Node3D:
+	var n := Node3D.new()
+	n.add_child(floors._vehicle_model("heli"))
+	var blade: StandardMaterial3D = mg._mat(Color(0.12, 0.12, 0.13), 0.5)
+	var rotor := Node3D.new(); rotor.name = "rotor"; rotor.position = Vector3(0, 2.56, 0.25)
+	for k in 2:
+		var b: MeshInstance3D = mg._box(Vector3(5.0, 0.04, 0.28), blade, Vector3(2.55 if k == 0 else -2.55, 0, 0), rotor)
+		b.rotation.x = 0.06 if k == 0 else -0.06
+	var disc := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 5.1; cm.bottom_radius = 5.1; cm.height = 0.01; cm.radial_segments = 32
+	var dm := StandardMaterial3D.new(); dm.albedo_color = Color(0.2, 0.2, 0.22, 0.08); dm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED; dm.cull_mode = BaseMaterial3D.CULL_DISABLED
+	disc.mesh = cm; disc.material_override = dm; disc.name = "blur"; disc.visible = false
+	rotor.add_child(disc)
+	n.add_child(rotor)
+	var tail := Node3D.new(); tail.name = "tail"; tail.position = Vector3(0.18, 1.95, 5.6)
+	for k in 2:
+		mg._box(Vector3(0.03, 0.62, 0.1), blade, Vector3(0, 0.31 if k == 0 else -0.31, 0), tail)
+	n.add_child(tail)
+	main.world.add_child(n)
+	return n
+
+
+## Spin the rotors: s 0 (still) .. 1 (flying).
+static func spin(n: Node3D, t: float, s: float) -> void:
+	var rotor := n.get_node("rotor") as Node3D
+	rotor.rotation.y = fmod(t * 26.0 * s, TAU)
+	(rotor.get_node("blur") as Node3D).visible = s > 0.6
+	(n.get_node("tail") as Node3D).rotation.x = fmod(t * 60.0 * s, TAU)
+
+
+## Someone flying: the helicopter at their place and height, them in the pilot's seat.
+func _pose_heli(key: int, act: String, rig: Node3D, t: float) -> Array:
+	if not helis.has(key): helis[key] = _heli()
+	var n: Node3D = helis[key]
+	var a := alt if key == -1 else heli_alt(act)
+	var ground := ground_at(Vector2(rig.position.x, rig.position.z))
+	n.position = Vector3(rig.position.x, a, rig.position.z)
+	n.rotation.y = rig.rotation.y + PI
+	var flying := a > ground + 0.05
+	var lean := clampf(heli_v.length() / HELI_MAX, 0.0, 1.0) * 0.18 if key == -1 else (0.12 if flying else 0.0)
+	n.rotation.x = -lean
+	spin(n, t, clampf(t / 2.0, 0.0, 1.0))
+	rig.visible = true
+	rig.position = n.position + n.basis * Vector3(-0.3, 0.42, -0.55)
+	return ["m_sit", a - ground]
 
 
 static func vehicle_of(act: String) -> int:
@@ -59,7 +182,7 @@ static func is_car(i: int) -> bool:
 
 
 static func busy_act(act: String) -> bool:
-	return act.begins_with("drive:") or airborne(act)
+	return act.begins_with("drive:") or airborne(act) or is_heli(act)
 
 
 ## Jumping off the roof, either way, or getting back up after the leap.
@@ -254,6 +377,10 @@ func _stars() -> Node3D:
 ## Place a person who's driving / jumping. key: their id (-1 for you). Returns the clip to play
 ## ("" = not riding, leave them as they are), and how high they are (for the camera).
 func pose(key: int, act: String, rig: Node3D, dir: Vector2, t: float) -> Array:
+	if is_heli(act):
+		_drop_ride(key); _drop_chute(key)
+		return _pose_heli(key, act, rig, t)
+	_drop_heli(key)
 	var vi := vehicle_of(act)
 	if vi >= 0:
 		if not rides.has(key) or int(rides[key].get_meta("i")) != vi:
@@ -312,6 +439,11 @@ func pose(key: int, act: String, rig: Node3D, dir: Vector2, t: float) -> Array:
 	return ["", 0.0]
 
 
+func _drop_heli(key: int) -> void:
+	if helis.has(key):
+		(helis[key] as Node3D).queue_free(); helis.erase(key)
+
+
 func _drop_ride(key: int) -> void:
 	if rides.has(key):
 		(rides[key] as Node3D).queue_free(); rides.erase(key)
@@ -329,10 +461,11 @@ func _drop_chute(key: int) -> void:
 
 ## Someone left: take away their car / chute.
 func forget(key: int) -> void:
-	_drop_ride(key); _drop_chute(key); _drop_stars(key)
+	_drop_ride(key); _drop_chute(key); _drop_stars(key); _drop_heli(key)
 
 
 ## The bays stand empty while their car or bike is out.
 func show_parked(driven: Dictionary) -> void:
+	heli_parked.visible = not driven.has("heli")
 	for i in floors.parked.size():
 		(floors.parked[i] as Node3D).visible = not driven.has(i)
