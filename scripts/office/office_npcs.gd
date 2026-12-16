@@ -207,7 +207,7 @@ func _bhatti() -> void:
 	var w := _add("Waiter", {model = "male", skin = "#b47c58", hair_style = "hair_ponytail", hair = "#ffffff", face = "mustache", outfit = "pakistani",
 		colour = "#f4f1e8", build = "heavy"}, P.call(-0.8, 2.4), out, [["in_tablet", 2.5], ["in_point", 0]],
 		{hold = "jug", beard = Color(0.97, 0.97, 0.95), white_hair = true, vest = Color(0.5, 0.07, 0.1), speed = 1.1, say = ["Ji sahab!", "Aya ji!", "Chai ya lassi?"]})
-	w.route = [P.call(-0.8, 2.4), P.call(-1.0, 4.6), P.call(-1.0, 7.6), P.call(2.6, 7.6), P.call(2.6, 4.6)]
+	w.route = [P.call(-0.8, 2.4), P.call(-1.0, 6.1), P.call(2.7, 6.1), P.call(2.7, 3.2)]     # down the aisle between the rows, clear of the customers
 	w.loop = true
 	# customers at the tables
 	var sit_looks := [{model = "male", skin = "#b58060", hair_style = "hair_short", hair = "#141010", face = "beard", outfit = "kurta", colour = "#cfd6dd"},
