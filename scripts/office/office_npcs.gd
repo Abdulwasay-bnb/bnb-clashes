@@ -40,6 +40,7 @@ func _add(name: String, look: Dictionary, at: Vector2, face: Vector2, seq: Array
 func _make(n: Dictionary) -> void:
 	var id := 9000 + npcs.find(n)
 	var C: Dictionary = main._custom_character(id, n.look)
+	if n.has("head"): C.person.head = n.head       # a rounder, fuller face
 	if Models.LIST.has(String(C.id)):
 		for cs in Models.LIST[String(C.id)].costumes:
 			(cs.acc as Array).append_array((n.acc as Array).duplicate(true))
@@ -60,6 +61,8 @@ func _make(n: Dictionary) -> void:
 		if n.get("bald", false): _bald(rig)
 		if n.get("white_hair", false): _whiten(rig)
 		if n.has("beard"): _big_beard(rig, n.beard)
+		if n.has("hat"): _hat(rig, n.hat)
+		if n.get("lips", false): _lips(rig, n.look.skin)
 		if n.has("vest"): _vest(rig, n.vest)
 	n.C = C; n.rig = rig
 	if n.tagged:
@@ -82,20 +85,20 @@ func _stars() -> void:
 		colour = "#2f6e3e", build = "heavy"}, _free(Vector2(ox - 65.0, -95.0)), Vector2(1, 0),
 		[["intro_warmup", 0], ["idle_martial", 2.5], ["atk_palm_combo", 0], ["atk_round_high", 0], ["idle_martial", 1.5], ["atk_side_kick", 0],
 			["f_flip_kick", 0], ["atk_crescent", 0], ["idle_martial", 2.0], ["in_bow_informal", 0]],
-		{beard = Color(0.97, 0.97, 0.95), white_hair = true, say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"],
+		{beard = Color(0.97, 0.97, 0.95), white_hair = true, hat = Color(0.07, 0.065, 0.06), say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"],
 			voice = _voices("attack", 8) + _voices("power", 3)})
 	# Chahat Fateh Ali Khan: singing on the rooftop, on a little stage between the BBQ terrace and the smoking area
 	_stage(Vector2(245.0, -12.0))
 	# (short and round: bald on top, long silky hair falling at the back)
-	_add("Chahat Fateh Ali Khan", {model = "male", skin = "#c08a66", hair_style = "hair_silky", hair = "#1c1715", face = "mustache",
+	_add("Chahat Fateh Ali Khan", {model = "male", skin = "#c08a66", hair_style = "hair_silky", hair = "#1c1715", face = "none",
 		outfit = "pakistani", colour = "#d6a21e", build = "heavy"}, Vector2(245.0, -12.6), Vector2(0, 1),
 		[["in_drinking", 0], ["idle_cheerful", 2.0], ["in_drinking", 0], ["in_point", 0], ["in_drinking", 0], ["in_dance", 0]],
-		{y = 0.18, hold = "mic", shape = Vector3(1.12, 0.8, 1.12), bald = true, music = MUSIC, acc = [["scarf", Color(0.1, 0.55, 0.25)]], say = ["Bado Badi ♪", "Bado Badi... ♪♪", "Aaaa-aa-aaa ♪", "Tu jo mila ♪"]})
+		{y = 0.18, hold = "mic", shape = Vector3(1.12, 0.8, 1.12), head = [1.16, 1.02, 1.1], lips = true, bald = true, music = MUSIC, acc = [["scarf", Color(0.1, 0.55, 0.25)]], say = ["Bado Badi ♪", "Bado Badi... ♪♪", "Aaaa-aa-aaa ♪", "Tu jo mila ♪"]})
 	# Sparrow: in the parking by the office, saying ouch
 	_add("Sparrow", {model = "male", skin = "#c99673", hair_style = "hair_short", hair = "#1d1714", face = "none", outfit = "casual",
 		colour = "#e2457e", build = "average"}, _free(Vector2(ox - 14.0, 5.5)), Vector2(0, 1),
 		[["hit_body", 0], ["idle_shy", 1.2], ["hit_head_side", 0], ["hit_body_b", 0], ["idle_goofy", 2.0], ["stun_daze", 0]],
-		{acc = [["chain", Color(1.0, 0.8, 0.3)]], voice = _voices("hurt", 8), say = ["Ouch!", "Ouch! Ouch!", "OUCH!", "Ouch ouch ouch!"]})
+		{acc = [["chain", Color(1.0, 0.8, 0.3)]], voice = ["res://assets/audio/office/sparrow_ouch.ogg"], say = ["Ouch!", "Ouch! Ouch!", "OUCH!", "Ouch ouch ouch!"]})
 
 
 ## Chahat's stage: a carpet, two speakers and a banner.
@@ -533,6 +536,53 @@ void fragment() {
 }
 """
 	return sh
+
+
+## Something fixed to the head, in the model's frame (+Y up, +Z the face) from the head bone.
+func _on_head(rig: VrmRig) -> Node3D:
+	if not rig.bones.has("head"): return null
+	var bi: int = rig.bones["head"]
+	var at := BoneAttachment3D.new(); at.bone_name = rig.skel.get_bone_name(bi)
+	rig.skel.add_child(at)
+	var frame := Node3D.new()
+	frame.basis = rig.skel.get_bone_global_rest(bi).basis.orthonormalized().inverse()
+	at.add_child(frame)
+	return frame
+
+
+## A fat round cap (karakul style): a soft drum a little wider at the top, sitting down over the crown.
+func _hat(rig: VrmRig, col: Color) -> void:
+	var f := _on_head(rig)
+	if f == null: return
+	for h in rig.find_children("Hair_*", "MeshInstance3D", true, false): (h as Node3D).visible = false     # all under the cap
+	var m := StandardMaterial3D.new(); m.albedo_color = col; m.roughness = 1.0
+	var drum := MeshInstance3D.new(); var cy := CylinderMesh.new()
+	cy.top_radius = 0.108; cy.bottom_radius = 0.104; cy.height = 0.1; cy.radial_segments = 24
+	drum.mesh = cy; drum.material_override = m; drum.position = Vector3(0, HAT_Y, -0.01); drum.scale = Vector3(1.0, 1.0, 1.12)
+	f.add_child(drum)
+	var puff := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.108; sm.height = 0.04
+	puff.mesh = sm; puff.material_override = m; puff.position = Vector3(0, HAT_Y + 0.05, -0.01); puff.scale = Vector3(1.0, 1.0, 1.12)
+	f.add_child(puff)
+	var band := MeshInstance3D.new(); var bc := CylinderMesh.new(); bc.top_radius = 0.107; bc.bottom_radius = 0.107; bc.height = 0.025
+	band.mesh = bc; band.material_override = _mat(col.darkened(0.35)); band.position = Vector3(0, HAT_Y - 0.045, -0.01); band.scale = Vector3(1.0, 1.0, 1.12)
+	f.add_child(band)
+
+
+## Full lips: two soft rolls over the mouth, a little darker than the skin.
+func _lips(rig: VrmRig, skin: String) -> void:
+	var f := _on_head(rig)
+	if f == null: return
+	var m := StandardMaterial3D.new(); m.albedo_color = Color.html(skin).darkened(0.08).lerp(Color(0.72, 0.4, 0.38), 0.35); m.roughness = 0.5
+	for k in 2:
+		var mi := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0
+		mi.mesh = sm; mi.material_override = m
+		mi.position = Vector3(0, LIPS.x - 0.011 * k, LIPS.y - 0.002 * k)
+		mi.scale = Vector3(0.026, 0.0075 + 0.002 * k, 0.012)
+		f.add_child(mi)
+
+
+const HAT_Y := 0.145                 # the cap's middle above the head bone
+const LIPS := Vector2(0.032, 0.131)  # the mouth: height above the head bone, how far forward
 
 
 ## The jaw line from the head bone, in the model's frame: half its width (x) and how far forward (z).
