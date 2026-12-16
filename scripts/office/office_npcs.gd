@@ -47,7 +47,10 @@ func _make(n: Dictionary) -> void:
 			if n.has("bottoms"): cs.tint["Bottoms"] = n.bottoms
 	var rig: Node3D = Main.make_rig(C, 0)
 	main.world.add_child(rig)
-	if n.has("beard") and rig is VrmRig: _big_beard(rig, n.beard)
+	if rig is VrmRig:
+		if n.get("white_hair", false): _whiten(rig)
+		if n.has("beard"): _big_beard(rig, n.beard)
+		if n.has("vest"): _vest(rig, n.vest)
 	n.C = C; n.rig = rig
 	if n.tagged:
 		var tag: Label3D = main._tag(String(n.name))
@@ -69,7 +72,7 @@ func _stars() -> void:
 		colour = "#f3f1ea", build = "heavy"}, _free(Vector2(ox - 65.0, -95.0)), Vector2(1, 0),
 		[["intro_warmup", 0], ["idle_martial", 2.5], ["atk_palm_combo", 0], ["atk_round_high", 0], ["idle_martial", 1.5], ["atk_side_kick", 0],
 			["f_flip_kick", 0], ["atk_crescent", 0], ["idle_martial", 2.0], ["in_bow_informal", 0]],
-		{beard = Color(0.16, 0.14, 0.13), acc = [["waistcoat", Color(0.08, 0.08, 0.09)]], say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"]})
+		{beard = Color(0.16, 0.14, 0.13), vest = Color(0.07, 0.07, 0.08), say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"]})
 	# Chahat Fateh Ali Khan: singing on the rooftop, on a little stage between the BBQ terrace and the smoking area
 	_stage(Vector2(245.0, -12.0))
 	_add("Chahat Fateh Ali Khan", {model = "male", skin = "#c08a66", hair_style = "hair_short", hair = "#a29d97", face = "mustache",
@@ -178,7 +181,7 @@ func _bhatti() -> void:
 	# the waiter: big, long white hair in a ponytail, a big white beard; a steel jug in hand, kitchen to the tables
 	var w := _add("Waiter", {model = "male", skin = "#b47c58", hair_style = "hair_ponytail", hair = "#ffffff", face = "mustache", outfit = "pakistani",
 		colour = "#f4f1e8", build = "heavy"}, P.call(-0.8, 2.4), out, [["in_tablet", 2.5], ["in_point", 0]],
-		{hold = "jug", beard = Color(0.96, 0.95, 0.92), acc = [["waistcoat", Color(0.5, 0.08, 0.1)]], speed = 1.1, say = ["Ji sahab!", "Aya ji!", "Chai ya lassi?"]})
+		{hold = "jug", beard = Color(0.97, 0.97, 0.95), white_hair = true, vest = Color(0.5, 0.07, 0.1), speed = 1.1, say = ["Ji sahab!", "Aya ji!", "Chai ya lassi?"]})
 	w.route = [P.call(-0.8, 2.4), P.call(-1.0, 4.6), P.call(-1.0, 7.6), P.call(2.6, 7.6), P.call(2.6, 4.6)]
 	w.loop = true
 	# customers at the tables
@@ -383,8 +386,11 @@ func _big_beard(rig: VrmRig, col: Color) -> void:
 	at.add_child(frame)
 	# tufts round the jaw from ear to ear, hanging longest at the chin; a few shades so it reads as hair
 	var mats: Array = []
+	var light := col.get_luminance() > 0.6
 	for k in 3:
-		var m := StandardMaterial3D.new(); m.albedo_color = col.darkened(0.08 * k); m.roughness = 1.0
+		var m := StandardMaterial3D.new(); m.albedo_color = col.darkened(0.06 * k); m.roughness = 1.0
+		if light:      # white hair stays white in shade (not tinted by the sky or the grass)
+			m.emission_enabled = true; m.emission = Color(0.9, 0.9, 0.88); m.emission_energy_multiplier = 0.25
 		mats.append(m)
 	var sm := SphereMesh.new(); sm.radius = 1.0; sm.height = 2.0; sm.radial_segments = 10; sm.rings = 6
 	var rng := RandomNumberGenerator.new(); rng.seed = 11
@@ -400,6 +406,58 @@ func _big_beard(rig: VrmRig, col: Color) -> void:
 		mi.rotation = Vector3(rng.randf_range(-0.3, 0.3), th, rng.randf_range(-0.3, 0.3))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		frame.add_child(mi)
+
+
+## White hair, moustache and beard: the realistic hair shader greys and blues a light colour, so set it outright.
+func _whiten(rig: VrmRig) -> void:
+	for mi in rig.find_children("*", "MeshInstance3D", true, false):
+		var nm := String(mi.name)
+		if not (nm.begins_with("Hair_") or nm in ["Beard", "Mustache", "FaceBrow"]): continue
+		for si in (mi as MeshInstance3D).get_surface_override_material_count():
+			var m = (mi as MeshInstance3D).get_surface_override_material(si)
+			if not m is ShaderMaterial: continue
+			m.set_shader_parameter("albedo", Color(1.0, 1.0, 0.98))
+			m.set_shader_parameter("saturation", 0.0)
+			m.set_shader_parameter("brightness", 3.4)     # the strand texture is dark: lift it to white
+			m.set_shader_parameter("shade", Color(0.82, 0.82, 0.84))
+			m.set_shader_parameter("sheen_color", Color(1, 1, 1))
+
+
+## A waistcoat over the kameez: a copy of the kameez itself, a little further out, drawn only over the
+## chest and back (not the sleeves or the skirt) and open down the front in a V. So it fits whatever
+## the body and moves with it.
+func _vest(rig: VrmRig, col: Color) -> void:
+	for mi in rig.find_children("Wear_kurta_Tops", "MeshInstance3D", true, false):
+		var v := (mi as MeshInstance3D).duplicate() as MeshInstance3D
+		var m := ShaderMaterial.new(); m.shader = VEST_SHADER
+		m.set_shader_parameter("col", col)
+		v.material_override = m
+		mi.get_parent().add_child(v)
+		v.owner = null
+
+
+static var VEST_SHADER := _vest_shader()
+static func _vest_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec3 col : source_color;
+uniform float lo = 0.98;       // the hem, at the waist (metres up the body)
+uniform float hi = 1.47;       // the shoulders
+uniform float half_w = 0.19;   // the armholes: no sleeves
+uniform float gap = 0.045;     // half the opening down the front, wider up to the neck
+varying vec3 p;
+void vertex() { p = VERTEX; VERTEX.xz += normalize(VERTEX.xz + vec2(0.0, 0.0001)) * 0.014; }   // out from the body's middle (the skirt's normals face in)
+void fragment() {
+	float open_w = gap + max(p.y - 1.25, 0.0) * 0.45;
+	bool keep = p.y > lo && p.y < hi && abs(p.x) < half_w && !(p.z > 0.0 && abs(p.x) < open_w);
+	if (!keep) discard;
+	ALBEDO = col;
+	ROUGHNESS = 0.8;
+}
+"""
+	return sh
 
 
 ## The jaw line from the head bone, in the model's frame: half its width (x) and how far forward (z).
