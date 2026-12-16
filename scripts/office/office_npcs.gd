@@ -39,6 +39,8 @@ func _add(name: String, look: Dictionary, at: Vector2, face: Vector2, seq: Array
 ## Building the body: a builder look, then their own extras (waistcoat, shades, scarf...) on its outfit.
 func _make(n: Dictionary) -> void:
 	var id := 9000 + npcs.find(n)
+	for st in n.seq:      # their moves: the office only loads its own few clips up front
+		if not ClipLib.has(String(st[0])) and ResourceLoader.exists(ClipLib.DIR + String(st[0]) + ".fbx"): ClipLib._load_one(String(st[0]) + ".fbx")
 	var C: Dictionary = main._custom_character(id, n.look)
 	if n.has("head"): C.person.head = n.head       # a rounder, fuller face
 	if Models.LIST.has(String(C.id)):
@@ -52,6 +54,9 @@ func _make(n: Dictionary) -> void:
 	if not (n.get("voice", []) as Array).is_empty():
 		var sp := AudioStreamPlayer3D.new(); sp.unit_size = 5.0; sp.max_distance = 35.0; sp.volume_db = -2.0
 		rig.add_child(sp); n.voice_player = sp
+	if n.get("moves", false):      # the whoosh of each kick and strike, and the hit
+		var fx := AudioStreamPlayer3D.new(); fx.unit_size = 5.0; fx.max_distance = 30.0
+		rig.add_child(fx); n.fx_player = fx
 	if n.has("music") and ResourceLoader.exists(String(n.music)):     # a song file of your own (see MUSIC)
 		var mp := AudioStreamPlayer3D.new(); mp.stream = load(String(n.music)); mp.unit_size = 7.0; mp.max_distance = 45.0
 		if mp.stream is AudioStreamOggVorbis: (mp.stream as AudioStreamOggVorbis).loop = true
@@ -80,13 +85,13 @@ func _make(n: Dictionary) -> void:
 
 # ---------------------------------------------------------------- the guest stars
 func _stars() -> void:
-	# Chippa Sahab: kung fu practice on the grass by the sports ground, in his green suit, white hair and a full white beard
+	# Chippa Sahab: kung fu in the parking in front of the office, in his green suit, white hair and a full white beard
 	_add("Chippa Sahab", {model = "male", skin = "#b07c5a", hair_style = "hair_short", hair = "#ffffff", face = "mustache", outfit = "pakistani",
-		colour = "#2f6e3e", build = "heavy"}, _free(Vector2(ox - 65.0, -95.0)), Vector2(1, 0),
+		colour = "#2f6e3e", build = "heavy"}, _free(Vector2(ox - 14.0, 5.5)), Vector2(0, 1),
 		[["intro_warmup", 0], ["idle_martial", 2.5], ["atk_palm_combo", 0], ["atk_round_high", 0], ["idle_martial", 1.5], ["atk_side_kick", 0],
 			["f_flip_kick", 0], ["atk_crescent", 0], ["idle_martial", 2.0], ["in_bow_informal", 0]],
 		{beard = Color(0.97, 0.97, 0.95), white_hair = true, hat = Color(0.07, 0.065, 0.06), say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"],
-			voice = _voices("attack", 8) + _voices("power", 3)})
+			voice = _voices("attack", 8) + _voices("power", 3), moves = true})
 	# Chahat Fateh Ali Khan: singing on the rooftop, on a little stage between the BBQ terrace and the smoking area
 	_stage(Vector2(245.0, -12.0))
 	# (short and round: bald on top, long silky hair falling at the back)
@@ -94,9 +99,14 @@ func _stars() -> void:
 		outfit = "pakistani", colour = "#d6a21e", build = "heavy"}, Vector2(245.0, -12.6), Vector2(0, 1),
 		[["in_drinking", 0], ["idle_cheerful", 2.0], ["in_drinking", 0], ["in_point", 0], ["in_drinking", 0], ["in_dance", 0]],
 		{y = 0.18, hold = "mic", shape = Vector3(1.12, 0.8, 1.12), head = [1.16, 1.02, 1.1], lips = true, bald = true, music = MUSIC, acc = [["scarf", Color(0.1, 0.55, 0.25)]], say = ["Bado Badi ♪", "Bado Badi... ♪♪", "Aaaa-aa-aaa ♪", "Tu jo mila ♪"]})
-	# Sparrow: in the parking by the office, saying ouch
+	# Sparrow: by a pillar of the Khayaban-e-Amin gate, saying ouch
+	var sp_at := Vector2(ox - 20.0, 5.5); var sp_face := Vector2(0, 1)
+	for g in city.data.marks:
+		if String(g.k) == "gate" and String(g.name).begins_with("KHAYABAN"):
+			var gax := Vector2(cos(float(g.yaw)), -sin(float(g.yaw)))
+			sp_at = Vector2(ox + float(g.x), float(g.z)) + gax * (float(g.half) + 7.0); sp_face = -gax     # on the pavement past the pillar
 	_add("Sparrow", {model = "male", skin = "#c99673", hair_style = "hair_short", hair = "#1d1714", face = "none", outfit = "casual",
-		colour = "#e2457e", build = "average"}, _free(Vector2(ox - 14.0, 5.5)), Vector2(0, 1),
+		colour = "#e2457e", build = "average"}, _free(sp_at), sp_face,
 		[["hit_body", 0], ["idle_shy", 1.2], ["hit_head_side", 0], ["hit_body_b", 0], ["idle_goofy", 2.0], ["stun_daze", 0]],
 		{acc = [["chain", Color(1.0, 0.8, 0.3)]], voice = ["res://assets/audio/office/sparrow_ouch.ogg"], say = ["Ouch!", "Ouch! Ouch!", "OUCH!", "Ouch ouch ouch!"]})
 
@@ -346,10 +356,26 @@ func _seq_clip(n: Dictionary, dt: float) -> String:
 	var clip := String(cur[0])
 	var dur := float(cur[1]) if float(cur[1]) > 0.0 else (Fighter._len(clip) if ClipLib.has(clip) else 2.0)
 	n.st = float(n.st) + dt
+	if n.has("fx_player") and float(n.get("hit_at", -1.0)) >= 0.0 and float(n.st) >= float(n.hit_at):
+		n.hit_at = -1.0
+		_fx(n, HITS)
 	if float(n.st) >= dur:
 		n.st = 0.0; n.si = (int(n.si) + 1) % seq.size()
 		clip = String((seq[int(n.si)] as Array)[0])
+		if n.has("fx_player") and (clip.begins_with("atk_") or clip.begins_with("f_")):
+			_fx(n, WHOOSH)
+			n.hit_at = (Fighter._len(clip) if ClipLib.has(clip) else 1.0) * 0.4
 	return clip
+
+
+const WHOOSH := ["res://assets/audio/sfx/knife_0.ogg", "res://assets/audio/sfx/knife_1.ogg"]
+const HITS := ["res://assets/audio/sfx/hit_0.ogg", "res://assets/audio/sfx/hit_1.ogg", "res://assets/audio/sfx/hit_2.ogg",
+	"res://assets/audio/sfx/heavy_0.ogg", "res://assets/audio/sfx/thud_1.ogg"]
+
+
+func _fx(n: Dictionary, from: Array) -> void:
+	var fx: AudioStreamPlayer3D = n.fx_player
+	fx.stream = load(String(from[randi() % from.size()])); fx.play()
 
 
 func _next_point(n: Dictionary) -> void:
