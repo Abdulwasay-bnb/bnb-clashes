@@ -442,7 +442,8 @@ static func stations() -> Array:
 	# the parachute jump off the rooftop's west edge, down to the parking
 	out.append({p = JUMP, face = Vector2(-1, 0), kind = "jump", name = "Parachute down to the parking", solo = true, game = "", hit = JUMP, hit_r = 1.4})
 	# the helicopter on its pad over the smoking area: fly it round the city
-	out.append({p = HELI_BOARD, face = Vector2(1, 0), kind = "heli", name = "Fly the helicopter", solo = true, game = "", hit = HELI_PAD, hit_r = 3.5})
+	out.append({p = HELI_BOARD, face = Vector2(1, 0), kind = "heli", name = "Fly the helicopter", solo = true, game = "", hit = HELI_PAD, hit_r = 3.5,
+		box = heli_body().grow(0.6)})     # get in from any side
 	# and the one without a parachute: a cartoon flop on the parking, then you're back up here
 	out.append({p = LEAP, face = Vector2(-1, 0), kind = "leap", name = "Jump (no parachute)", solo = true, game = "", hit = LEAP, hit_r = 1.2})
 	return out

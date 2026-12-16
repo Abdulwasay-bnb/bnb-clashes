@@ -1902,6 +1902,7 @@ func _start_demo() -> void:
 			var fl := a.substr(6).split(",")
 			_do("st:%d" % _station_of("heli", 0)); _fake_up = float(fl[0]); _fake_down = float(fl[1]) if fl.size() > 1 else 0.0
 		if a == "--get-out": _press_e_later(14.0)
+		if a.begins_with("--press-e="): _press_e_later(float(a.substr(10)))
 		if a.begins_with("--keys="): _fake_keys = a.substr(7)          # --keys=w,1.5;d,0.6: hold W 1.5 s, then D 0.6 s
 		if a.begins_with("--click="):     # walk / drive towards a map point, as a click would
 			var cz := a.substr(8).split(",")
