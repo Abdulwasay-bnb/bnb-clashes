@@ -15,7 +15,7 @@ os.makedirs(OUT, exist_ok=True)
 # style: L, W, wheel r, hood front z, belt z (hood rear / window line), roof z,
 #        windscreen base y, roof front y, roof rear y, rear glass base y, tail top z
 STYLES = {
-    "mini":  dict(L=3.3,  W=1.45, wr=0.26, hood=0.82, belt=0.93, roof=1.42, wy=0.82, rf=0.32, rr=-1.38, rb=-1.55, tail=0.95),
+    "mini":  dict(L=3.3,  W=1.45, wr=0.26, hood=0.82, belt=0.93, roof=1.42, wy=0.82, rf=0.32, rr=-1.34, rb=-1.42, tail=0.95),
     "tall":  dict(L=3.4,  W=1.5,  wr=0.27, hood=0.8,  belt=0.92, roof=1.52, wy=0.88, rf=0.3,  rr=-1.36, rb=-1.6,  tail=0.98),
     "hatch": dict(L=3.75, W=1.6,  wr=0.29, hood=0.8,  belt=0.92, roof=1.44, wy=0.95, rf=0.25, rr=-1.38, rb=-1.75, tail=0.96),
     "sedan": dict(L=4.3,  W=1.72, wr=0.31, hood=0.82, belt=0.95, roof=1.44, wy=0.98, rf=0.18, rr=-0.85, rb=-1.42, tail=0.98),
@@ -201,7 +201,7 @@ def bike():
         g = bpy.context.object; g.name = name + "_guard"; g.data.materials.append(M["paint"] if name == "front" else M["black"])
         g.scale = (1.6, 1, 1)
         bm = bmesh.new(); bm.from_mesh(g.data)
-        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.x < 0.02], context="VERTS")     # keep the upper half (local x up after the turn)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.x > -0.02], context="VERTS")     # keep the upper half (local +x points down after the turn)
         bm.to_mesh(g.data); bm.free()
     # fork and handlebar
     for sx in (-1, 1):
@@ -256,5 +256,175 @@ def export(name):
     print("WROTE", path, len(o.data.polygons), "faces")
 
 
-for st in STYLES: car(st)
-bike()
+def joint(name, loc, r, material):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=8, radius=r, location=loc)
+    o = bpy.context.object; o.name = name; o.data.materials.append(material)
+    return o
+
+
+def limb(name, p, q, r, material):
+    """A capsule from p to q: a rod with round ends."""
+    rod(name, p, q, r, material, 10)
+    joint(name + "_a", p, r, material); joint(name + "_b", q, r, material)
+
+
+def person(tag, M, hip, grip, foot, lean=0.15, helmet=True):
+    """A seated rider: hips at `hip` (x=0), hands on grips at (+-gx, gy, gz), feet at (+-fx, fy, fz).
+    Front is +Y. Materials: shirt (recoloured per rider), pants, skin, hair, helmet."""
+    hx, hy, hz = hip
+    # pelvis and thighs forward to the knees, shins down to the feet
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=8, radius=1, location=(0, hy, hz + 0.06))
+    pv = bpy.context.object; pv.name = tag + "pelvis"; pv.scale = (0.17, 0.13, 0.1); pv.data.materials.append(M["pants"])
+    for sx in (-1, 1):
+        knee = (sx * 0.15, hy + 0.42, hz + 0.08)
+        limb(tag + "thigh%d" % sx, (sx * 0.1, hy, hz + 0.05), knee, 0.075, M["pants"])
+        f = (sx * foot[0], foot[1], foot[2])
+        limb(tag + "shin%d" % sx, knee, (f[0], f[1], f[2] + 0.06), 0.06, M["pants"])
+        box(tag + "shoe%d" % sx, (0.1, 0.24, 0.08), (f[0], f[1] + 0.05, f[2] + 0.04), M["shoe"], bevel=0.03)
+    # torso leaning forward
+    top = (0, hy + lean, hz + 0.56)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=10, radius=1, location=(0, hy + lean * 0.5, hz + 0.33))
+    t = bpy.context.object; t.name = tag + "torso"; t.scale = (0.2, 0.13, 0.3)
+    t.rotation_euler = (-math.atan2(lean, 0.56), 0, 0); t.data.materials.append(M["shirt"])
+    joint(tag + "chest", (0, hy + lean * 0.8, hz + 0.47), 0.15, M["shirt"]).scale = (1.3, 0.85, 0.75)
+    limb(tag + "neck", (0, top[1], top[2]), (0, top[1] + 0.02, top[2] + 0.1), 0.05, M["skin"])
+    head = (0, top[1] + 0.04, top[2] + 0.22)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=10, radius=1, location=head)
+    h = bpy.context.object; h.name = tag + "head"; h.scale = (0.095, 0.11, 0.12); h.data.materials.append(M["skin"])
+    joint(tag + "nose", (0, head[1] + 0.105, head[2] - 0.01), 0.018, M["skin"])
+    if helmet:
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, radius=1, location=(0, head[1] - 0.01, head[2] + 0.03))
+        hm = bpy.context.object; hm.name = tag + "helmet"; hm.scale = (0.135, 0.15, 0.14); hm.data.materials.append(M["helmet"])
+        bm = bmesh.new(); bm.from_mesh(hm.data)     # open the face: cut the front lower quarter
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y > 0.25 and v.co.z < 0.35], context="VERTS")
+        bm.to_mesh(hm.data); bm.free()
+    else:
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=10, radius=1, location=(0, head[1] - 0.015, head[2] + 0.035))
+        hr = bpy.context.object; hr.name = tag + "hair"; hr.scale = (0.1, 0.112, 0.1); hr.data.materials.append(M["hair"])
+        bm = bmesh.new(); bm.from_mesh(hr.data)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -0.1 or (v.co.y > 0.55 and v.co.z < 0.6)], context="VERTS")
+        bm.to_mesh(hr.data); bm.free()
+        box(tag + "moustache", (0.07, 0.015, 0.018), (0, head[1] + 0.1, head[2] - 0.045), M["hair"])
+    # arms from the shoulders to the grips
+    for sx in (-1, 1):
+        sh = (sx * 0.2, top[1] - 0.02, top[2] - 0.05)
+        g = (sx * grip[0], grip[1], grip[2])
+        el = (sx * (grip[0] + 0.08), (sh[1] + g[1]) / 2 - 0.02, (sh[2] + g[2]) / 2 - 0.08)
+        limb(tag + "upper%d" % sx, sh, el, 0.055, M["shirt"])
+        limb(tag + "fore%d" % sx, el, g, 0.045, M["skin"])
+        joint(tag + "hand%d" % sx, g, 0.05, M["skin"])
+
+
+def people_mats():
+    return dict(shirt=mat("shirt", (0.3, 0.35, 0.45), 0.8), pants=mat("pants", (0.12, 0.12, 0.15), 0.85),
+                skin=mat("skin", (0.55, 0.36, 0.25), 0.6), hair=mat("hair", (0.04, 0.035, 0.03), 0.7),
+                shoe=mat("shoe", (0.08, 0.06, 0.05), 0.6), helmet=mat("helmet", (0.9, 0.85, 0.2), 0.25, 0.1),
+                visor=mat("visor", (0.05, 0.06, 0.08), 0.1, 0.4))
+
+
+def rider():
+    """The bike's rider on his own (parked bikes have none): seat at y -0.2, grips at y 0.47 z 1.0."""
+    clear()
+    person("r_", people_mats(), hip=(0, -0.2, 0.86), grip=(0.31, 0.45, 1.0), foot=(0.2, 0.08, 0.3), lean=0.2)
+    export("rider")
+
+
+def rickshaw():
+    """A Pakistani CNG auto-rickshaw: one front wheel under a rounded nose, a windscreen, a black
+    canvas canopy on posts, a rear bench for three, two rear wheels; its driver in front."""
+    clear()
+    M = dict(paint=mat("paint", (0.12, 0.5, 0.22), 0.35, 0.2), trim=mat("trim", (0.95, 0.8, 0.12), 0.35, 0.2),
+             roof=mat("roof", (0.03, 0.03, 0.035), 0.85), black=mat("black", (0.03, 0.03, 0.035), 0.6),
+             chrome=mat("chrome", (0.78, 0.79, 0.8), 0.15, 0.95), tyre=mat("tyre", (0.02, 0.02, 0.02), 0.9),
+             dark_alloy=mat("dark_alloy", (0.25, 0.25, 0.27), 0.4, 0.8), glass=mat("glass", (0.12, 0.16, 0.2), 0.05, 0.3),
+             seat=mat("seat", (0.35, 0.06, 0.06), 0.7), floor=mat("floor", (0.15, 0.15, 0.16), 0.8),
+             head=mat("head", (1.0, 0.97, 0.88), 0.2, 0.0, 2.0), tail=mat("tail", (0.75, 0.04, 0.04), 0.3, 0.0, 1.2),
+             plate=mat("plate", (0.95, 0.95, 0.92), 0.4))
+    W = 0.66
+    # rear tub: low side panels and the back, full width; its floor
+    tub = prism("tub", [(-1.32, 0.4), (-0.05, 0.4), (-0.05, 0.78), (-0.35, 0.86), (-1.25, 0.95), (-1.34, 0.9)], -W, W, M["paint"])
+    tm = tub.modifiers.new("b", "BEVEL"); tm.width = 0.04; tm.segments = 3
+    box("tub_hollow", (1.2, 1.15, 0.5), (0, -0.7, 0.92), M["floor"])          # dark inside, seen from above
+    box("stripe_l", (0.012, 1.3, 0.06), (-W - 0.005, -0.7, 0.7), M["trim"])
+    box("stripe_r", (0.012, 1.3, 0.06), (W + 0.005, -0.7, 0.7), M["trim"])
+    box("back_band", (1.3, 0.012, 0.06), (0, -1.345, 0.7), M["trim"])
+    # front: a nose that narrows to the front wheel, up to the windscreen
+    nose = prism("nose", [(-0.08, 0.42), (0.95, 0.42), (1.18, 0.62), (1.16, 0.9), (0.95, 1.08), (0.55, 1.12), (-0.08, 1.05)],
+                 -0.5, 0.5, M["paint"])
+    for v in nose.data.vertices:          # taper towards the front
+        f = max(0.0, min(1.0, (v.co.y - 0.2) / 0.98))
+        v.co.x *= 1.0 - 0.45 * f
+    nm = nose.modifiers.new("b", "BEVEL"); nm.width = 0.06; nm.segments = 3
+    box("nose_stripe", (0.6, 0.012, 0.05), (0, 1.17, 0.78), M["trim"], rot=(0, 0, 0))
+    hl = cyl("headlight", 0.075, 0.06, (0, 1.17, 0.95), M["chrome"], axis="Y", verts=16)
+    cyl("lens", 0.062, 0.02, (0, 1.2, 0.95), M["head"], axis="Y", verts=16)
+    for sx in (-1, 1):
+        box("ind%d" % sx, (0.06, 0.03, 0.04), (sx * 0.22, 1.12, 0.98), M["trim"])
+    box("plate_f", (0.32, 0.01, 0.1), (0, 1.185, 0.6), M["plate"])
+    # windscreen and its frame, the roof over the driver
+    box("screen", (0.98, 0.025, 0.62), (0, 0.6, 1.43), M["glass"], rot=(math.radians(-14), 0, 0))
+    box("screen_top", (1.02, 0.05, 0.05), (0, 0.55, 1.77), M["black"])
+    rod("wiper", (0.05, 0.69, 1.14), (-0.25, 0.65, 1.4), 0.008, M["black"], 4)
+    # canopy: a shallow arched canvas roof from the windscreen to the back
+    prof = []
+    for i in range(13):
+        x = -0.72 + i * 0.12
+        prof.append((x, 1.8 + 0.1 * (1 - (x / 0.72) ** 2)))
+    inner = [(x, z - 0.035) for x, z in reversed(prof)]
+    can = prism("canopy", [(x, z) for x, z in prof] + inner, -0.62, 1.42, M["roof"])
+    can.rotation_euler = (0, 0, -math.pi / 2)
+    bpy.ops.object.select_all(action="DESELECT"); can.select_set(True); bpy.context.view_layer.objects.active = can
+    bpy.ops.object.transform_apply(rotation=True)
+    can.location.y -= 0.0
+    # its canvas back and the valance strips along the sides
+    box("canvas_back", (1.38, 0.03, 0.88), (0, -1.38, 1.36), M["roof"])
+    box("rear_window", (0.6, 0.035, 0.18), (0, -1.38, 1.55), M["glass"])
+    for sx in (-1, 1):
+        box("valance%d" % sx, (0.02, 2.0, 0.1), (sx * 0.71, -0.4, 1.75), M["roof"])
+        box("rear_side%d" % sx, (0.025, 0.42, 0.85), (sx * 0.695, -1.15, 1.36), M["roof"])
+        # posts: behind the windscreen, mid, and at the back
+        for y in (0.5, -0.1, -1.3):
+            rod("post%d_%s" % (sx, y), (sx * 0.64, y, 0.85 if y < 0 else 1.05), (sx * 0.66, y, 1.8), 0.018, M["chrome"])
+        rod("grab%d" % sx, (sx * 0.64, -0.1, 1.35), (sx * 0.64, -1.0, 1.35), 0.012, M["chrome"])
+    # driver's seat, the rear bench and backrest
+    box("dseat", (0.42, 0.32, 0.1), (0, 0.12, 0.86), M["seat"], bevel=0.03)
+    box("bench", (1.18, 0.42, 0.14), (0, -0.92, 0.88), M["seat"], bevel=0.04)
+    box("backrest", (1.18, 0.1, 0.42), (0, -1.22, 1.15), M["seat"], bevel=0.04, rot=(math.radians(-8), 0, 0))
+    # handlebar from a column behind the screen
+    rod("column", (0, 0.68, 0.95), (0, 0.55, 1.12), 0.025, M["black"])
+    rod("bar", (-0.34, 0.5, 1.12), (0.34, 0.5, 1.12), 0.015, M["chrome"])
+    for sx in (-1, 1):
+        rod("grip%d" % sx, (sx * 0.26, 0.5, 1.12), (sx * 0.36, 0.5, 1.12), 0.022, M["black"])
+        box("mirror%d" % sx, (0.1, 0.02, 0.07), (sx * 0.62, 0.62, 1.45), M["chrome"])
+        rod("mstem%d" % sx, (sx * 0.5, 0.6, 1.2), (sx * 0.6, 0.62, 1.42), 0.008, M["black"], 4)
+    # wheels: one at the front under a mudguard, two at the back
+    r = 0.24
+    wheel("fw", 0, 1.0, r, M, 1)
+    bpy.ops.mesh.primitive_torus_add(major_radius=r + 0.05, minor_radius=0.04, major_segments=24, minor_segments=4,
+                                     location=(0, 1.0, r), rotation=(0, math.pi / 2, 0))
+    g = bpy.context.object; g.name = "guard"; g.data.materials.append(M["black"])
+    bm = bmesh.new(); bm.from_mesh(g.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.x > -0.02], context="VERTS")
+    bm.to_mesh(g.data); bm.free()
+    for sx in (-1, 1):
+        wheel("rw%d" % sx, sx * 0.6, -0.85, r, M, sx)
+        box("arch%d" % sx, (0.24, 0.62, 0.05), (sx * 0.6, -0.85, 0.56), M["black"], bevel=0.02)
+        box("tail%d" % sx, (0.1, 0.02, 0.12), (sx * 0.5, -1.36, 0.62), M["tail"])
+    box("plate_r", (0.36, 0.01, 0.12), (0, -1.355, 0.55), M["plate"])
+    box("bumper", (1.2, 0.06, 0.06), (0, -1.38, 0.43), M["chrome"])
+    cyl("spare", 0.2, 0.12, (0, -1.47, 0.85), M["tyre"], axis="Y", verts=20)
+    cyl("spare_rim", 0.12, 0.13, (0, -1.47, 0.85), M["dark_alloy"], axis="Y", verts=16)
+    # the driver, in a shalwar kameez, no helmet
+    P = people_mats(); P["shirt"] = mat("kameez", (0.85, 0.83, 0.78), 0.8); P["pants"] = P["shirt"]
+    person("d_", P, hip=(0, 0.12, 0.84), grip=(0.31, 0.5, 1.12), foot=(0.16, 0.6, 0.44), lean=0.08, helmet=False)
+    export("rickshaw")
+
+
+ONLY = os.environ.get("ONLY", "")
+if ONLY:
+    for name in ONLY.split(","):
+        if name in STYLES: car(name)
+        else: globals()[name]()
+else:
+    for st in STYLES: car(st)
+    bike(); rider(); rickshaw()

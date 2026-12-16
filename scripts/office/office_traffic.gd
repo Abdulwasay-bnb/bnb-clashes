@@ -97,7 +97,7 @@ func _make(k: int) -> Dictionary:
 		var tc: Array = OfficeFloors.PARKED_CARS[(k * 5 + 2) % OfficeFloors.PARKED_CARS.size()]
 		floors._car(Vector2.ZERO, tc[1], false, n, tc[0], tc[2])
 	elif kind == "bike": floors._bike(Vector2.ZERO, k % 4, n, true)
-	else: floors._rickshaw(n)
+	else: floors._rickshaw(n, k)
 	n.visible = false
 	var jit := 0.85 + 0.3 * fmod(k * 0.618, 1.0)
 	return {node = n, kind = kind, size = SIZE[kind], jit = jit if kind != "rickshaw" else 0.6, on = false,

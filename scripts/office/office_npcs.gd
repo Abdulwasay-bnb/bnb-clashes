@@ -86,11 +86,11 @@ func _make(n: Dictionary) -> void:
 # ---------------------------------------------------------------- the guest stars
 func _stars() -> void:
 	# Chippa Sahab: kung fu in the parking in front of the office, in his green suit, white hair and a full white beard
-	_add("Chippa Sahab", {model = "male", skin = "#b07c5a", hair_style = "hair_short", hair = "#ffffff", face = "mustache", outfit = "pakistani",
+	_add("Chippa Sahab", {model = "male", skin = "#b07c5a", hair_style = "hair_short", hair = "#ffffff", face = "none", glasses = true, outfit = "pakistani",
 		colour = "#2f6e3e", build = "heavy"}, _free(Vector2(ox - 14.0, 5.5)), Vector2(0, 1),
 		[["intro_warmup", 0], ["idle_martial", 2.5], ["atk_palm_combo", 0], ["atk_round_high", 0], ["idle_martial", 1.5], ["atk_side_kick", 0],
 			["f_flip_kick", 0], ["atk_crescent", 0], ["idle_martial", 2.0], ["in_bow_informal", 0]],
-		{beard = Color(0.97, 0.97, 0.95), white_hair = true, hat = Color(0.07, 0.065, 0.06), say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"],
+		{beard = Color(0.97, 0.97, 0.95), white_hair = true, head = [1.14, 1.0, 1.08], hat = Color(0.07, 0.065, 0.06), say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"],
 			voice = _voices("attack", 8) + _voices("power", 3), moves = true})
 	# Chahat Fateh Ali Khan: singing on the rooftop, on a little stage between the BBQ terrace and the smoking area
 	_stage(Vector2(245.0, -12.0))

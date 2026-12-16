@@ -929,11 +929,12 @@ func _bike(p: Vector2, col: int, parent: Node3D = null, riding := false) -> void
 	var b := _vehicle_model("bike")
 	_repaint(b, {"paint": cols[col % cols.size()]})
 	root.add_child(b)
-	if riding:     # someone riding it on the road: a simple figure in a helmet
-		mg._box(Vector3(0.4, 0.55, 0.3), mg._mat(Color(0.3, 0.35, 0.45), 0.8), Vector3(0, 1.2, 0.15), root)
-		var head := MeshInstance3D.new(); var sm := SphereMesh.new(); sm.radius = 0.15; sm.height = 0.3
-		head.mesh = sm; head.material_override = mg._mat(Color(0.9, 0.85, 0.2), 0.4); head.position = Vector3(0, 1.6, 0.1)
-		root.add_child(head)
+	if riding:     # someone riding it on the road, in a helmet
+		var shirts := [Color(0.3, 0.35, 0.45), Color(0.75, 0.72, 0.66), Color(0.12, 0.3, 0.2), Color(0.55, 0.15, 0.12), Color(0.85, 0.85, 0.82)]
+		var helmets := [Color(0.9, 0.85, 0.2), Color(0.05, 0.05, 0.06), Color(0.8, 0.1, 0.1), Color(0.92, 0.92, 0.9)]
+		var r := _vehicle_model("rider")
+		_repaint(r, {"shirt": shirts[col % shirts.size()], "helmet": helmets[(col / 2 + col) % helmets.size()]})
+		root.add_child(r)
 
 
 static var _vehicle_scenes := {}
@@ -964,19 +965,14 @@ func _repaint(n: Node, cols: Dictionary) -> void:
 	for c in n.get_children(): _repaint(c, cols)
 
 
-func _rickshaw(root: Node3D) -> void:
-	var body := mg._mat(Color(0.15, 0.55, 0.25), 0.4)
-	mg._box(Vector3(1.3, 0.7, 2.4), body, Vector3(0, 0.75, 0), root)
-	mg._box(Vector3(1.3, 0.12, 2.4), mg._mat(Color(0.1, 0.1, 0.1), 0.6), Vector3(0, 1.75, 0), root)
-	for x in [-0.62, 0.62]:
-		mg._box(Vector3(0.06, 0.95, 0.06), mg._mat(Color(0.2, 0.2, 0.2), 0.5), Vector3(x, 1.25, 0.9), root)
-		mg._box(Vector3(0.06, 0.95, 0.06), mg._mat(Color(0.2, 0.2, 0.2), 0.5), Vector3(x, 1.25, -0.6), root)
-	mg._box(Vector3(0.9, 0.5, 0.06), mg._mat(Color(0.12, 0.16, 0.22), 0.1), Vector3(0, 1.4, -0.95), root)
-	var tyre := mg._mat(Color(0.05, 0.05, 0.05), 0.9)
-	for w in [Vector3(0, 0.28, -1.0), Vector3(-0.6, 0.28, 0.8), Vector3(0.6, 0.28, 0.8)]:
-		var wheel := MeshInstance3D.new(); var cm := CylinderMesh.new(); cm.top_radius = 0.28; cm.bottom_radius = 0.28; cm.height = 0.18
-		wheel.mesh = cm; wheel.material_override = tyre; wheel.position = w; wheel.rotation.z = PI / 2
-		root.add_child(wheel)
+## A CNG auto-rickshaw with its driver (front towards -z), in one of a few liveries.
+func _rickshaw(root: Node3D, col := 0) -> void:
+	var liveries := [[Color(0.12, 0.5, 0.22), Color(0.95, 0.8, 0.12)], [Color(0.1, 0.42, 0.2), Color(0.92, 0.92, 0.9)],
+		[Color(0.85, 0.65, 0.08), Color(0.1, 0.4, 0.2)], [Color(0.12, 0.32, 0.6), Color(0.95, 0.8, 0.12)]]
+	var lv: Array = liveries[col % liveries.size()]
+	var m := _vehicle_model("rickshaw")
+	_repaint(m, {"paint": lv[0], "trim": lv[1]})
+	root.add_child(m)
 
 
 # ---------------------------------------------------------------- smoke
