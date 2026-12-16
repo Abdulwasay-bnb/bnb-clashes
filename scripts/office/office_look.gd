@@ -204,4 +204,11 @@ static func hand_prop(kind: String) -> Node3D:
 			cup.top_radius = 0.035; cup.bottom_radius = 0.027; cup.height = 0.075; cup.radial_segments = 14
 			part.call(cup, Color(0.95, 0.95, 0.93), Vector3(0.07, -0.035, -0.02))
 			part.call(tube.call(0.031, 0.004), Color(0.55, 0.32, 0.16), Vector3(0.07, 0.0, -0.02))
+		"mic":       # a handheld mic in the fist, its head up when the hand is raised to the mouth
+			part.call(tube.call(0.016, 0.17), Color(0.08, 0.08, 0.09), Vector3(0.06, 0.02, -0.02))
+			var head := SphereMesh.new(); head.radius = 0.032; head.height = 0.064
+			part.call(head, Color(0.55, 0.56, 0.6), Vector3(0.06, 0.12, -0.02))
+		"jug":       # a steel water jug hanging from the hand
+			var jug := CylinderMesh.new(); jug.top_radius = 0.06; jug.bottom_radius = 0.075; jug.height = 0.22; jug.radial_segments = 14
+			part.call(jug, Color(0.8, 0.82, 0.85), Vector3(0.17, -0.02, -0.02), Vector3(0, 0, PI / 2))
 	return root

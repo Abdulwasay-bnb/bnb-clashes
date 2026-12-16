@@ -205,6 +205,8 @@ func tick(dt: float, me: Vector2, on_ground: bool) -> void:
 		var vp: Vector2 = v.pos
 		if vp.distance_to(me) > NEAR + 40.0: continue
 		obs.append([vp, 2.2 if String(v.act).begins_with("drive:") else 0.45, Vector2.ZERO, -1])
+	if main.npcs != null:
+		for q in main.npcs.near(me, NEAR + 40.0): obs.append([q, 0.45, Vector2.ZERO, -1])
 	for i in cars.size():
 		var c: Dictionary = cars[i]
 		if c.on: obs.append([c.pos, float(c.size.x) * 0.9, c.h, i])

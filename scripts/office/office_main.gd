@@ -136,6 +136,7 @@ const SEAT_TABLES := ["desk", "table", "tableRound", "tableCoffeeSquare", "table
 
 var sim: OfficeSim
 var city: OfficeCity
+var npcs: OfficeNpcs                     # the people living round the office (not hub users)
 var env: Environment
 var fixed_cam: Array = []
 var mg: MafiaGame                      # borrowed for its floor and furniture builders (never added to the tree)
@@ -253,6 +254,7 @@ func _ready() -> void:
 	floors = OfficeFloors.new(); floors.main = self; floors.mg = mg; floors.font = font
 	rides = OfficeRides.new(); rides.setup(self)
 	city = OfficeCity.new(); city.setup(self); sim.city = city     # the neighbourhood round the parking
+	npcs = OfficeNpcs.new(); npcs.setup(self, city)
 	desks.map_seats(seats, decor)
 	for id in ROOM_NAMES: rooms[id] = {name = ROOM_NAMES[id], kind = "room"}
 	_build_world()
@@ -1705,6 +1707,7 @@ func _process(dt: float) -> void:
 	# the city round the parking: built as you come near; out there the camera sees much further
 	city.tick(cam, my_rig.position + Vector3(0, 1.0, 0), not fpp and close_cam == Vector3.ZERO)
 	if city.traffic != null: city.traffic.tick(dt, my_pos, level == 0)
+	npcs.tick(dt, my_pos, level)
 	cam.far = 600.0 if level == 0 else 160.0
 	# outdoors on the ground: the real sky and a light haze that hides where the city stops being drawn
 	env.background_mode = Environment.BG_SKY if level == 0 else Environment.BG_COLOR
