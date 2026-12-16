@@ -1,0 +1,2064 @@
+{
+"release": "2026-11-18.0",
+"credit": "Overture Maps Foundation places (CDLA Permissive 2.0)",
+"places": [
+{
+"name": "Rana Muazzam Zarai  Corporation",
+"cat": "agricultural_service",
+"conf": 0.65,
+"lat": 31.392151,
+"lon": 74.27721
+},
+{
+"name": "Haji Siraj Ali Dogar Haveli Sadhoki",
+"cat": "farm",
+"conf": 0.49,
+"lat": 31.391839,
+"lon": 74.274604
+},
+{
+"name": "PIND Sadhoki Lahore",
+"cat": "agricultural_service",
+"conf": 0.42,
+"lat": 31.391869,
+"lon": 74.274944
+},
+{
+"name": "Realtor MFI",
+"cat": "real_estate_service",
+"conf": 0.81,
+"lat": 31.390617,
+"lon": 74.273994
+},
+{
+"name": "UMT",
+"cat": "college_university",
+"conf": 0.8,
+"lat": 31.395847,
+"lon": 74.267578
+},
+{
+"name": "Valancia Town Lahore",
+"cat": null,
+"conf": 0.71,
+"lat": 31.395743,
+"lon": 74.265079
+},
+{
+"name": "Mohafiz Town Phase 2",
+"cat": "real_estate_service",
+"conf": 0.84,
+"lat": 31.393102,
+"lon": 74.26486
+},
+{
+"name": "RS Construction and Real Estate",
+"cat": "building_or_construction_service",
+"conf": 0.29,
+"lat": 31.391121,
+"lon": 74.264082
+},
+{
+"name": "Ali Electric and Sanitary Store",
+"cat": "hardware_home_and_garden_store",
+"conf": 0.86,
+"lat": 31.390724,
+"lon": 74.263688
+},
+{
+"name": "SmartCut",
+"cat": "personal_or_beauty_service",
+"conf": 0.41,
+"lat": 31.39027,
+"lon": 74.263933
+},
+{
+"name": "Voco Spice",
+"cat": "restaurant",
+"conf": 0.85,
+"lat": 31.390383,
+"lon": 74.264102
+},
+{
+"name": "AyeshaAmalGirlshostel",
+"cat": "lodging",
+"conf": 0.79,
+"lat": 31.391642,
+"lon": 74.26941
+},
+{
+"name": "Naimal Girls Hostel",
+"cat": "lodging",
+"conf": 0.73,
+"lat": 31.392225,
+"lon": 74.268305
+},
+{
+"name": "Zarnigah Girls Hostel",
+"cat": "lodging",
+"conf": 0.27,
+"lat": 31.392009,
+"lon": 74.269558
+},
+{
+"name": "Al Badr 313",
+"cat": "restaurant",
+"conf": 0.77,
+"lat": 31.38937,
+"lon": 74.270527
+},
+{
+"name": "Subhan Sons Real Estate",
+"cat": "real_estate_service",
+"conf": 0.93,
+"lat": 31.389288,
+"lon": 74.27144
+},
+{
+"name": "Medaan Properties",
+"cat": "financial_service",
+"conf": 0.63,
+"lat": 31.38773,
+"lon": 74.268739
+},
+{
+"name": "Furniture Concept's",
+"cat": "hardware_home_and_garden_store",
+"conf": 0.52,
+"lat": 31.389,
+"lon": 74.26799
+},
+{
+"name": "Lords Event Complex",
+"cat": "music_venue",
+"conf": 0.95,
+"lat": 31.389024,
+"lon": 74.268167
+},
+{
+"name": "University of Lahore (UOL)",
+"cat": "college_university",
+"conf": 0.64,
+"lat": 31.39001,
+"lon": 74.26429
+},
+{
+"name": "Usman Rasheed Estate & Builders",
+"cat": "real_estate_service",
+"conf": 0.66,
+"lat": 31.388665,
+"lon": 74.263319
+},
+{
+"name": "sybaz.com.pk",
+"cat": null,
+"conf": 0.19,
+"lat": 31.385958,
+"lon": 74.264692
+},
+{
+"name": "Travel Ex",
+"cat": null,
+"conf": 0.11,
+"lat": 31.386193,
+"lon": 74.264702
+},
+{
+"name": "Rahbar Pharmacy",
+"cat": "pharmacy_and_drug_store",
+"conf": 0.91,
+"lat": 31.387897,
+"lon": 74.274102
+},
+{
+"name": "Bin Qadir Engineering",
+"cat": "hardware_home_and_garden_store",
+"conf": 0.86,
+"lat": 31.388558,
+"lon": 74.273946
+},
+{
+"name": "Fit X Gym",
+"cat": "sport_or_fitness_facility",
+"conf": 0.92,
+"lat": 31.388543,
+"lon": 74.274323
+},
+{
+"name": "Al Habib Farmhouse",
+"cat": "event_or_party_service",
+"conf": 0.82,
+"lat": 31.388732,
+"lon": 74.273794
+},
+{
+"name": "Sculpture Fitness Gym",
+"cat": "gym",
+"conf": 0.6,
+"lat": 31.388817,
+"lon": 74.273035
+},
+{
+"name": "ROC Group of Colleges",
+"cat": "college_university",
+"conf": 0.8,
+"lat": 31.38895,
+"lon": 74.27301
+},
+{
+"name": "Smart Paint House",
+"cat": null,
+"conf": 0.68,
+"lat": 31.388242,
+"lon": 74.275815
+},
+{
+"name": "Khuram Marketing Real Estate",
+"cat": "real_estate_service",
+"conf": 0.43,
+"lat": 31.388569,
+"lon": 74.274346
+},
+{
+"name": "Al Rehmat Construction and Engineering",
+"cat": "building_or_construction_service",
+"conf": 0.66,
+"lat": 31.388298,
+"lon": 74.275236
+},
+{
+"name": "Nexus Pharmacy",
+"cat": "pharmacy_and_drug_store",
+"conf": 0.82,
+"lat": 31.388062,
+"lon": 74.275196
+},
+{
+"name": "Rayan Estate Marketing",
+"cat": "real_estate_service",
+"conf": 0.51,
+"lat": 31.387568,
+"lon": 74.277183
+},
+{
+"name": "Zoha.Zayn Clothing",
+"cat": "fashion_and_apparel_store",
+"conf": 0.09,
+"lat": 31.382851,
+"lon": 74.275933
+},
+{
+"name": "Lake City Lahore",
+"cat": "real_estate_service",
+"conf": 0.73,
+"lat": 31.379141,
+"lon": 74.276848
+},
+{
+"name": "Marcas Shoes",
+"cat": "fashion_and_apparel_store",
+"conf": 0.55,
+"lat": 31.380197,
+"lon": 74.263752
+},
+{
+"name": "Khayaban-e-Ameen",
+"cat": "shopping_mall",
+"conf": 0.8,
+"lat": 31.381407,
+"lon": 74.264472
+},
+{
+"name": "Khayaban-e-eAmie",
+"cat": "historic_site",
+"conf": 0.82,
+"lat": 31.381203,
+"lon": 74.265309
+},
+{
+"name": "Lake City Forest Cafe",
+"cat": "cafe",
+"conf": 0.58,
+"lat": 31.380489,
+"lon": 74.265376
+},
+{
+"name": "Medics Medical Center DHA Rahbar",
+"cat": "hospital",
+"conf": 0.86,
+"lat": 31.383433,
+"lon": 74.262876
+},
+{
+"name": "HAJI SIRAJ ALI DOGAR Farmhouse Khyaban e Amin Halloki Lahore",
+"cat": "hotel",
+"conf": 0.85,
+"lat": 31.382183,
+"lon": 74.259528
+},
+{
+"name": "Cornerstone School and College Global Campus",
+"cat": "college_university",
+"conf": 0.96,
+"lat": 31.383243,
+"lon": 74.254869
+},
+{
+"name": "Physiotherapy Lab",
+"cat": "physical_medicine_and_rehabilitation",
+"conf": 0.6,
+"lat": 31.381358,
+"lon": 74.258513
+},
+{
+"name": "Win Trust Construction, Architect, and Real Estate",
+"cat": "building_or_construction_service",
+"conf": 0.36,
+"lat": 31.380394,
+"lon": 74.258109
+},
+{
+"name": "Gallant IT Solutions and Engineering",
+"cat": "technical_service",
+"conf": 0.54,
+"lat": 31.379987,
+"lon": 74.257249
+},
+{
+"name": "Vital Care Hospital",
+"cat": "hospital",
+"conf": 0.88,
+"lat": 31.380007,
+"lon": 74.257694
+},
+{
+"name": "X1 Developers Private Limited",
+"cat": "real_estate_service",
+"conf": 0.8,
+"lat": 31.378678,
+"lon": 74.258521
+},
+{
+"name": "Fit Factory | Gym Pakistan",
+"cat": "gym",
+"conf": 0.72,
+"lat": 31.37897,
+"lon": 74.259484
+},
+{
+"name": "City Planning Consultants (CPC)",
+"cat": "social_or_community_service",
+"conf": 0.54,
+"lat": 31.378855,
+"lon": 74.259475
+},
+{
+"name": "Rashid & Associates SMC pvt.ltd",
+"cat": "real_estate_service",
+"conf": 0.89,
+"lat": 31.378812,
+"lon": 74.259464
+},
+{
+"name": "Arcine Studio",
+"cat": "design_service",
+"conf": 0.4,
+"lat": 31.379175,
+"lon": 74.260229
+},
+{
+"name": "Unicorn R&W Chemical",
+"cat": "building_or_construction_service",
+"conf": 0.56,
+"lat": 31.379897,
+"lon": 74.25935
+},
+{
+"name": "Multiskill Construction Engineering",
+"cat": "building_or_construction_service",
+"conf": 0.55,
+"lat": 31.380007,
+"lon": 74.25919
+},
+{
+"name": "Tyco Developers",
+"cat": "technical_service",
+"conf": 0.28,
+"lat": 31.380385,
+"lon": 74.258869
+},
+{
+"name": "Bestosoft Technologies",
+"cat": "technical_service",
+"conf": 0.38,
+"lat": 31.38035,
+"lon": 74.259381
+},
+{
+"name": "Shah jee estate",
+"cat": "real_estate_service",
+"conf": 0.29,
+"lat": 31.380349,
+"lon": 74.259308
+},
+{
+"name": "Iktar",
+"cat": "professional_service",
+"conf": 0.47,
+"lat": 31.380266,
+"lon": 74.259695
+},
+{
+"name": "TekSof LLC – E-Commerce & Digital Growth Experts, Online Business Solutions",
+"cat": "professional_service",
+"conf": 0.85,
+"lat": 31.380287,
+"lon": 74.259759
+},
+{
+"name": "Agora School of Competitive Studies",
+"cat": "place_of_learning",
+"conf": 0.81,
+"lat": 31.378651,
+"lon": 74.262296
+},
+{
+"name": "Logixtec",
+"cat": "technical_service",
+"conf": 0.56,
+"lat": 31.377714,
+"lon": 74.262865
+},
+{
+"name": "EZ Estate",
+"cat": "real_estate_service",
+"conf": 0.65,
+"lat": 31.377258,
+"lon": 74.260252
+},
+{
+"name": "Sahir Associates Affectees",
+"cat": "social_or_community_service",
+"conf": 0.2,
+"lat": 31.375824,
+"lon": 74.259628
+},
+{
+"name": "DA ART INSTITUTE OF ART and DESIGN",
+"cat": "specialty_school",
+"conf": 0.86,
+"lat": 31.377013,
+"lon": 74.262907
+},
+{
+"name": "Bin Quresh Constructions",
+"cat": "home_service",
+"conf": 0.67,
+"lat": 31.376904,
+"lon": 74.263044
+},
+{
+"name": "Digital Dost",
+"cat": "professional_service",
+"conf": 0.52,
+"lat": 31.376745,
+"lon": 74.26293
+},
+{
+"name": "Neapo",
+"cat": "restaurant",
+"conf": 0.28,
+"lat": 31.375396,
+"lon": 74.256672
+},
+{
+"name": "Wedding Reels",
+"cat": "professional_service",
+"conf": 0.3,
+"lat": 31.374845,
+"lon": 74.258288
+},
+{
+"name": "Gloria Jean's Vertical, Pine Avenue",
+"cat": "restaurant",
+"conf": 0.9,
+"lat": 31.375123,
+"lon": 74.25659
+},
+{
+"name": "Arcadian Cafe - Vertical",
+"cat": "restaurant",
+"conf": 0.33,
+"lat": 31.375239,
+"lon": 74.256252
+},
+{
+"name": "Etihad Construction Associates",
+"cat": "building_or_construction_service",
+"conf": 0.8,
+"lat": 31.376398,
+"lon": 74.256713
+},
+{
+"name": "Glamz Beauty Salon",
+"cat": "personal_or_beauty_service",
+"conf": 0.52,
+"lat": 31.376346,
+"lon": 74.257202
+},
+{
+"name": "HMD",
+"cat": "building_or_construction_service",
+"conf": 0.54,
+"lat": 31.376436,
+"lon": 74.258396
+},
+{
+"name": "One In Void",
+"cat": null,
+"conf": 0.06,
+"lat": 31.376327,
+"lon": 74.258004
+},
+{
+"name": "Friends Solar Services®",
+"cat": "b2b_energy_and_utility_service",
+"conf": 0.68,
+"lat": 31.376629,
+"lon": 74.256707
+},
+{
+"name": "The Nest Construction",
+"cat": "building_or_construction_service",
+"conf": 0.45,
+"lat": 31.378433,
+"lon": 74.258544
+},
+{
+"name": "Peter Design Co",
+"cat": "design_service",
+"conf": 0.33,
+"lat": 31.378289,
+"lon": 74.254403
+},
+{
+"name": "Rafay Estate and Builders",
+"cat": "real_estate_service",
+"conf": 0.47,
+"lat": 31.37572,
+"lon": 74.252098
+},
+{
+"name": "Price Hub",
+"cat": "real_estate_service",
+"conf": 0.76,
+"lat": 31.375602,
+"lon": 74.251726
+},
+{
+"name": "Arif and Aqdus Girls Hostel",
+"cat": "lodging",
+"conf": 0.52,
+"lat": 31.380824,
+"lon": 74.248177
+},
+{
+"name": "Future First Education Consultant",
+"cat": "educational_service",
+"conf": 0.79,
+"lat": 31.380721,
+"lon": 74.252908
+},
+{
+"name": "Brookdale School of Excellence",
+"cat": "place_of_learning",
+"conf": 0.63,
+"lat": 31.380647,
+"lon": 74.253237
+},
+{
+"name": "Mohsin Cash and Carry",
+"cat": "food_and_beverage_store",
+"conf": 0.35,
+"lat": 31.380484,
+"lon": 74.253293
+},
+{
+"name": "Teazers",
+"cat": "cafe",
+"conf": 0.79,
+"lat": 31.380232,
+"lon": 74.253412
+},
+{
+"name": "Nusrat Medi Care",
+"cat": "hospital",
+"conf": 0.96,
+"lat": 31.380488,
+"lon": 74.253292
+},
+{
+"name": "Institute of Advanced Dental Sciences and Research",
+"cat": "education",
+"conf": 0.88,
+"lat": 31.380962,
+"lon": 74.253109
+},
+{
+"name": "Medical Equipment buyer seller Sharp-Medix",
+"cat": "b2b_service",
+"conf": 0.56,
+"lat": 31.381153,
+"lon": 74.25271
+},
+{
+"name": "The TAYG",
+"cat": "sport_or_recreation_club",
+"conf": 0.63,
+"lat": 31.381512,
+"lon": 74.251533
+},
+{
+"name": "Preventive Education Health Oriented Foundation",
+"cat": "civic_organization",
+"conf": 0.58,
+"lat": 31.380418,
+"lon": 74.250968
+},
+{
+"name": "Eden Lane Villa 2",
+"cat": "historic_site",
+"conf": 0.72,
+"lat": 31.381581,
+"lon": 74.251937
+},
+{
+"name": "Abaseen shinwari",
+"cat": "restaurant",
+"conf": 0.32,
+"lat": 31.381562,
+"lon": 74.252432
+},
+{
+"name": "JI Architects",
+"cat": "design_service",
+"conf": 0.58,
+"lat": 31.3822,
+"lon": 74.252472
+},
+{
+"name": "Sidain Studio",
+"cat": "vision_or_eye_care_clinic",
+"conf": 0.66,
+"lat": 31.382374,
+"lon": 74.252527
+},
+{
+"name": "Deal Inn Property dealers",
+"cat": "real_estate_service",
+"conf": 0.53,
+"lat": 31.382777,
+"lon": 74.252433
+},
+{
+"name": "Imran Estate Adviser",
+"cat": "real_estate_service",
+"conf": 0.86,
+"lat": 31.383926,
+"lon": 74.252938
+},
+{
+"name": "The Experts Institute of Art and Science",
+"cat": "education",
+"conf": 0.1,
+"lat": 31.384034,
+"lon": 74.251139
+},
+{
+"name": "Khawaja Property Advisor and Builders",
+"cat": "real_estate_service",
+"conf": 0.44,
+"lat": 31.383312,
+"lon": 74.252158
+},
+{
+"name": "Pen Consultants",
+"cat": "educational_service",
+"conf": 0.61,
+"lat": 31.388481,
+"lon": 74.251989
+},
+{
+"name": "Atelier 360",
+"cat": "design_service",
+"conf": 0.39,
+"lat": 31.388678,
+"lon": 74.251996
+},
+{
+"name": "KAFI",
+"cat": "coffee_shop",
+"conf": 0.74,
+"lat": 31.388195,
+"lon": 74.250914
+},
+{
+"name": "Farah's Makeup Studio and Salon",
+"cat": "personal_or_beauty_service",
+"conf": 0.76,
+"lat": 31.388607,
+"lon": 74.254288
+},
+{
+"name": "Vista Restaurant",
+"cat": "restaurant",
+"conf": 0.73,
+"lat": 31.388669,
+"lon": 74.254274
+},
+{
+"name": "Mahnoor makeup studio",
+"cat": "personal_or_beauty_service",
+"conf": 0.75,
+"lat": 31.388561,
+"lon": 74.254238
+},
+{
+"name": "PLRC - Pakistan Labrador Retriever Club",
+"cat": "social_or_community_service",
+"conf": 0.56,
+"lat": 31.388377,
+"lon": 74.253922
+},
+{
+"name": "Azhar Builders",
+"cat": "building_or_construction_service",
+"conf": 0.65,
+"lat": 31.387975,
+"lon": 74.253727
+},
+{
+"name": "Smile Nest Dental Clinic",
+"cat": null,
+"conf": 0.33,
+"lat": 31.388036,
+"lon": 74.254042
+},
+{
+"name": "Punjab Safety Bureau",
+"cat": "place_of_learning",
+"conf": 0.63,
+"lat": 31.388004,
+"lon": 74.254076
+},
+{
+"name": "softvalley software house",
+"cat": "technical_service",
+"conf": 0.58,
+"lat": 31.38461,
+"lon": 74.258669
+},
+{
+"name": "Native Schools",
+"cat": "place_of_learning",
+"conf": 0.93,
+"lat": 31.385469,
+"lon": 74.260079
+},
+{
+"name": "PakTurk Maarif International Schools and Colleges Khayaban-e-Amin Campus",
+"cat": "college_university",
+"conf": 0.86,
+"lat": 31.384678,
+"lon": 74.262033
+},
+{
+"name": "DHA Rahbar 1 & 2",
+"cat": "real_estate_service",
+"conf": 0.83,
+"lat": 31.385933,
+"lon": 74.262072
+},
+{
+"name": "Rahat's Kitchenette",
+"cat": "food_and_drink",
+"conf": 0.06,
+"lat": 31.385903,
+"lon": 74.262375
+},
+{
+"name": "RSK Traders",
+"cat": "hardware_home_and_garden_store",
+"conf": 0.61,
+"lat": 31.385941,
+"lon": 74.260002
+},
+{
+"name": "GC Pharmacy",
+"cat": "pharmacy_and_drug_store",
+"conf": 0.59,
+"lat": 31.386409,
+"lon": 74.260075
+},
+{
+"name": "Huffaz Holiday",
+"cat": "travel_service",
+"conf": 0.47,
+"lat": 31.388004,
+"lon": 74.260131
+},
+{
+"name": "Sir Syed Aligarh Public High School",
+"cat": "high_school",
+"conf": 0.88,
+"lat": 31.390187,
+"lon": 74.260777
+},
+{
+"name": "Waleed Estate",
+"cat": "real_estate_service",
+"conf": 0.82,
+"lat": 31.388216,
+"lon": 74.25499
+},
+{
+"name": "DHA Phase XI (Rahbar) Sector I",
+"cat": "lodging",
+"conf": 0.69,
+"lat": 31.388815,
+"lon": 74.254477
+},
+{
+"name": "DHA Rahbar 1 & 2",
+"cat": "real_estate_service",
+"conf": 0.87,
+"lat": 31.388982,
+"lon": 74.25467
+},
+{
+"name": "Yasir Broast",
+"cat": "restaurant",
+"conf": 0.89,
+"lat": 31.392347,
+"lon": 74.254481
+},
+{
+"name": "Publix Pharmacy - DHA Rahbar - Defence Road",
+"cat": "pharmacy_and_drug_store",
+"conf": 0.57,
+"lat": 31.391984,
+"lon": 74.256843
+},
+{
+"name": "Bhatti Karahi Tikka and Fish Seller",
+"cat": "restaurant",
+"conf": 0.68,
+"lat": 31.390887,
+"lon": 74.259832
+},
+{
+"name": "Haji Sardar Machli Farosh",
+"cat": "restaurant",
+"conf": 0.52,
+"lat": 31.391143,
+"lon": 74.259156
+},
+{
+"name": "Deep Cut Saloon",
+"cat": "personal_or_beauty_service",
+"conf": 0.46,
+"lat": 31.391165,
+"lon": 74.259133
+},
+{
+"name": "Spicy Mango",
+"cat": "restaurant",
+"conf": 0.52,
+"lat": 31.391092,
+"lon": 74.25975
+},
+{
+"name": "Snooker Palace",
+"cat": "sport_or_fitness_facility",
+"conf": 0.56,
+"lat": 31.390988,
+"lon": 74.259913
+},
+{
+"name": "Khayaban-e-Amin",
+"cat": null,
+"conf": 0.83,
+"lat": 31.390774,
+"lon": 74.26057
+},
+{
+"name": "Chokhat",
+"cat": "restaurant",
+"conf": 0.72,
+"lat": 31.390898,
+"lon": 74.259958
+},
+{
+"name": "Haus",
+"cat": "hardware_home_and_garden_store",
+"conf": 0.46,
+"lat": 31.390479,
+"lon": 74.262449
+},
+{
+"name": "Well Build Solutions",
+"cat": "manufacturer",
+"conf": 0.44,
+"lat": 31.390451,
+"lon": 74.263093
+},
+{
+"name": "Gillani Electric, Sanitary & Fancy Lights",
+"cat": "warehouse_club_store",
+"conf": 0.85,
+"lat": 31.390881,
+"lon": 74.262662
+},
+{
+"name": "P4pizza",
+"cat": "fast_food_restaurant",
+"conf": 0.55,
+"lat": 31.39332,
+"lon": 74.26116
+},
+{
+"name": "Unique School J-10 Valencia Town Campus",
+"cat": "place_of_learning",
+"conf": 0.9,
+"lat": 31.395467,
+"lon": 74.261609
+},
+{
+"name": "O Consulting World (pvt) Ltd",
+"cat": "event_or_party_service",
+"conf": 0.31,
+"lat": 31.395221,
+"lon": 74.259357
+},
+{
+"name": "Flavor Grill Restaurant",
+"cat": "restaurant",
+"conf": 0.94,
+"lat": 31.395294,
+"lon": 74.259243
+},
+{
+"name": "Chow Ming Valencia Town",
+"cat": "restaurant",
+"conf": 0.88,
+"lat": 31.394387,
+"lon": 74.255947
+},
+{
+"name": "Marhaba Family Restaurant",
+"cat": "restaurant",
+"conf": 0.65,
+"lat": 31.393904,
+"lon": 74.255643
+},
+{
+"name": "Nawabs Cattle Farm",
+"cat": "farm",
+"conf": 0.84,
+"lat": 31.39349,
+"lon": 74.255757
+},
+{
+"name": "Pakistan Post Express",
+"cat": "shipping_or_delivery_service",
+"conf": 0.8,
+"lat": 31.393692,
+"lon": 74.255803
+},
+{
+"name": "Auto Crew",
+"cat": "automotive_service",
+"conf": 0.33,
+"lat": 31.393761,
+"lon": 74.25601
+},
+{
+"name": "STATE 703",
+"cat": "fast_food_restaurant",
+"conf": 0.84,
+"lat": 31.39413,
+"lon": 74.255269
+},
+{
+"name": "N. Classic Stationery and Photocopy",
+"cat": "office_supply_store",
+"conf": 0.85,
+"lat": 31.394949,
+"lon": 74.255141
+},
+{
+"name": "Shahi Chaska Tawa Piece",
+"cat": "restaurant",
+"conf": 0.31,
+"lat": 31.394898,
+"lon": 74.255323
+},
+{
+"name": "Tilismi",
+"cat": "fashion_and_apparel_store",
+"conf": 0.52,
+"lat": 31.394659,
+"lon": 74.255036
+},
+{
+"name": "Sunway Solar",
+"cat": "event_or_party_service",
+"conf": 0.44,
+"lat": 31.39461,
+"lon": 74.255278
+},
+{
+"name": "M.H Tobacco & Pan Shop",
+"cat": "food_and_beverage_store",
+"conf": 0.67,
+"lat": 31.394559,
+"lon": 74.25543
+},
+{
+"name": "Rana Murgh Chanay and Bong Paye",
+"cat": "restaurant",
+"conf": 0.4,
+"lat": 31.394691,
+"lon": 74.255762
+},
+{
+"name": "WinMac Technologies",
+"cat": "corporate_or_business_office",
+"conf": 0.23,
+"lat": 31.394879,
+"lon": 74.255731
+},
+{
+"name": "Jinahar Mart",
+"cat": "shopping",
+"conf": 0.28,
+"lat": 31.394875,
+"lon": 74.255731
+},
+{
+"name": "Bakes and Bites Pizza",
+"cat": "restaurant",
+"conf": 0.46,
+"lat": 31.394749,
+"lon": 74.256001
+},
+{
+"name": "Print Art Valencia Town",
+"cat": "printing_service",
+"conf": 0.26,
+"lat": 31.394627,
+"lon": 74.256016
+},
+{
+"name": "Rubina Tailor's",
+"cat": "fashion_and_apparel_store",
+"conf": 0.25,
+"lat": 31.3952,
+"lon": 74.256103
+},
+{
+"name": "Safis Photography",
+"cat": "professional_service",
+"conf": 0.35,
+"lat": 31.395237,
+"lon": 74.256091
+},
+{
+"name": "Mr.Wok",
+"cat": "restaurant",
+"conf": 0.71,
+"lat": 31.395434,
+"lon": 74.256028
+},
+{
+"name": "Premier IT Solutions",
+"cat": "technical_service",
+"conf": 0.66,
+"lat": 31.395413,
+"lon": 74.255932
+},
+{
+"name": "Kaptaan Tourism and Immigration",
+"cat": "travel_service",
+"conf": 0.64,
+"lat": 31.39528,
+"lon": 74.25582
+},
+{
+"name": "Care steam laundry",
+"cat": "laundry_service",
+"conf": 0.51,
+"lat": 31.395309,
+"lon": 74.256071
+},
+{
+"name": "Mian Mobile",
+"cat": "professional_service",
+"conf": 0.72,
+"lat": 31.395323,
+"lon": 74.256058
+},
+{
+"name": "ZAHID Estate & Builders",
+"cat": "real_estate_service",
+"conf": 0.59,
+"lat": 31.395258,
+"lon": 74.252727
+},
+{
+"name": "MAT Solar PVT LTD",
+"cat": "event_or_party_service",
+"conf": 0.59,
+"lat": 31.395608,
+"lon": 74.251054
+},
+{
+"name": "Zavia Computers, Printers & Stationers",
+"cat": "electronics_store",
+"conf": 0.77,
+"lat": 31.395096,
+"lon": 74.250522
+},
+{
+"name": "One Stop Food Court",
+"cat": "fast_food_restaurant",
+"conf": 0.72,
+"lat": 31.392534,
+"lon": 74.254076
+},
+{
+"name": "Dolce Vita Sleep Store",
+"cat": "hardware_home_and_garden_store",
+"conf": 0.27,
+"lat": 31.392525,
+"lon": 74.254015
+},
+{
+"name": "Eten - DHA Rahbar",
+"cat": "restaurant",
+"conf": 0.56,
+"lat": 31.39257,
+"lon": 74.254109
+},
+{
+"name": "Royal Ceramica",
+"cat": "warehouse_club_store",
+"conf": 0.89,
+"lat": 31.39241,
+"lon": 74.25382
+},
+{
+"name": "UN Realtors",
+"cat": "real_estate_service",
+"conf": 0.27,
+"lat": 31.392536,
+"lon": 74.253062
+},
+{
+"name": "Doorpey Logistics",
+"cat": "travel_and_transportation",
+"conf": 0.22,
+"lat": 31.391009,
+"lon": 74.253884
+},
+{
+"name": "The Grid",
+"cat": "sport_or_fitness_facility",
+"conf": 0.72,
+"lat": 31.391004,
+"lon": 74.250894
+},
+{
+"name": "HUFC Club Pakistan - DHA Rahbar",
+"cat": "sport_or_fitness_facility",
+"conf": 0.86,
+"lat": 31.391918,
+"lon": 74.250942
+},
+{
+"name": "La Dame Salon",
+"cat": "personal_or_beauty_service",
+"conf": 0.72,
+"lat": 31.392168,
+"lon": 74.249382
+},
+{
+"name": "Secure ICT Solutions",
+"cat": "technical_service",
+"conf": 0.53,
+"lat": 31.392179,
+"lon": 74.249678
+},
+{
+"name": "Tree House Cafe and restaurant",
+"cat": "restaurant",
+"conf": 0.78,
+"lat": 31.392574,
+"lon": 74.247464
+},
+{
+"name": "Nxgen Labs",
+"cat": "diagnostics_imaging_or_lab_service",
+"conf": 0.41,
+"lat": 31.392604,
+"lon": 74.245677
+},
+{
+"name": "Haqeeq Marbles",
+"cat": "supplier_or_distributor",
+"conf": 0.92,
+"lat": 31.393332,
+"lon": 74.246332
+},
+{
+"name": "Eaters Arena",
+"cat": "restaurant",
+"conf": 0.78,
+"lat": 31.393592,
+"lon": 74.245598
+},
+{
+"name": "Mian associates",
+"cat": "real_estate_service",
+"conf": 0.73,
+"lat": 31.393656,
+"lon": 74.245673
+},
+{
+"name": "Sehan صحن",
+"cat": "non_alcoholic_beverage_venue",
+"conf": 0.9,
+"lat": 31.393381,
+"lon": 74.246848
+},
+{
+"name": "Diamond Steel Traders",
+"cat": "building_or_construction_service",
+"conf": 0.65,
+"lat": 31.393179,
+"lon": 74.24825
+},
+{
+"name": "Daiam Solar & Elevator Solutions",
+"cat": "home_service",
+"conf": 0.24,
+"lat": 31.395072,
+"lon": 74.248712
+},
+{
+"name": "Force Gym",
+"cat": "gym",
+"conf": 0.41,
+"lat": 31.395957,
+"lon": 74.248678
+},
+{
+"name": "Le Aura Grand Hotel",
+"cat": "hotel",
+"conf": 0.56,
+"lat": 31.396663,
+"lon": 74.246617
+},
+{
+"name": "Le Aura Grand Marquee",
+"cat": "event_or_party_service",
+"conf": 0.63,
+"lat": 31.396828,
+"lon": 74.246188
+},
+{
+"name": "Stationers.pk",
+"cat": "arts_crafts_and_hobby_store",
+"conf": 0.48,
+"lat": 31.397219,
+"lon": 74.249561
+},
+{
+"name": "Banyan Aesthetics",
+"cat": "personal_care_and_beauty_store",
+"conf": 0.5,
+"lat": 31.396149,
+"lon": 74.250391
+},
+{
+"name": "IEEE UOL Student Branch",
+"cat": "college_university",
+"conf": 0.59,
+"lat": 31.396371,
+"lon": 74.250309
+},
+{
+"name": "Chip N Dip",
+"cat": "casual_eatery",
+"conf": 0.55,
+"lat": 31.396522,
+"lon": 74.250281
+},
+{
+"name": "Elite Engineering (Pvt.) Limited",
+"cat": "building_or_construction_service",
+"conf": 0.85,
+"lat": 31.396387,
+"lon": 74.254226
+},
+{
+"name": "Nitsel Private Limited",
+"cat": "corporate_or_business_office",
+"conf": 0.53,
+"lat": 31.396384,
+"lon": 74.254228
+},
+{
+"name": "Paradise Girls Hostel",
+"cat": "lodging",
+"conf": 0.61,
+"lat": 31.39869,
+"lon": 74.251628
+},
+{
+"name": "Plant.Pk pvt Ltd.",
+"cat": "hardware_home_and_garden_store",
+"conf": 0.61,
+"lat": 31.401712,
+"lon": 74.249256
+},
+{
+"name": "Al-Hamd Gardens",
+"cat": "real_estate_service",
+"conf": 0.86,
+"lat": 31.403009,
+"lon": 74.249306
+},
+{
+"name": "All You Want",
+"cat": "corporate_or_business_office",
+"conf": 0.31,
+"lat": 31.403235,
+"lon": 74.249386
+},
+{
+"name": "Solartech",
+"cat": "b2b_energy_and_utility_service",
+"conf": 0.69,
+"lat": 31.403237,
+"lon": 74.249379
+},
+{
+"name": "Anam Ismail Signature Salon",
+"cat": null,
+"conf": 0.23,
+"lat": 31.402958,
+"lon": 74.256292
+},
+{
+"name": "HMMI Consultants - Valencia Branch",
+"cat": "educational_service",
+"conf": 0.62,
+"lat": 31.403108,
+"lon": 74.256433
+},
+{
+"name": "Digital Agency Pakistan",
+"cat": "professional_service",
+"conf": 0.38,
+"lat": 31.403173,
+"lon": 74.256544
+},
+{
+"name": "Harmony Dental",
+"cat": "dental_clinic",
+"conf": 0.93,
+"lat": 31.402841,
+"lon": 74.256485
+},
+{
+"name": "Vision Care Optometry Clinic",
+"cat": "vision_or_eye_care_clinic",
+"conf": 0.88,
+"lat": 31.402746,
+"lon": 74.256199
+},
+{
+"name": "Estate Seven Valencia H Block Commercial",
+"cat": "real_estate_service",
+"conf": 0.72,
+"lat": 31.402439,
+"lon": 74.2588
+},
+{
+"name": "Epidote Expeditions",
+"cat": "travel_service",
+"conf": 0.29,
+"lat": 31.402452,
+"lon": 74.258021
+},
+{
+"name": "Yellow Cheese",
+"cat": "fast_food_restaurant",
+"conf": 0.71,
+"lat": 31.402449,
+"lon": 74.258024
+},
+{
+"name": "Mr. Jolly",
+"cat": "fast_food_restaurant",
+"conf": 0.49,
+"lat": 31.402455,
+"lon": 74.257851
+},
+{
+"name": "Inventive Interior",
+"cat": "hardware_home_and_garden_store",
+"conf": 0.47,
+"lat": 31.40266,
+"lon": 74.257858
+},
+{
+"name": "Build Solid Associates",
+"cat": "event_or_party_service",
+"conf": 0.52,
+"lat": 31.402683,
+"lon": 74.258134
+},
+{
+"name": "Crop Tech Agri Services",
+"cat": "b2b_industrial_and_machine_service",
+"conf": 0.49,
+"lat": 31.402635,
+"lon": 74.258092
+},
+{
+"name": "Omnom",
+"cat": "fast_food_restaurant",
+"conf": 0.37,
+"lat": 31.402622,
+"lon": 74.258639
+},
+{
+"name": "Shakir Estate",
+"cat": "real_estate_service",
+"conf": 0.67,
+"lat": 31.40281,
+"lon": 74.258619
+},
+{
+"name": "System Heuristics",
+"cat": "technical_service",
+"conf": 0.3,
+"lat": 31.403023,
+"lon": 74.25859
+},
+{
+"name": "Black Bears Solutions",
+"cat": "corporate_or_business_office",
+"conf": 0.3,
+"lat": 31.402856,
+"lon": 74.258031
+},
+{
+"name": "Land Care Estate",
+"cat": "event_or_party_service",
+"conf": 0.12,
+"lat": 31.402918,
+"lon": 74.258041
+},
+{
+"name": "ZivahStore",
+"cat": "food_and_beverage_store",
+"conf": 0.1,
+"lat": 31.40301,
+"lon": 74.257927
+},
+{
+"name": "Smile Dental Center",
+"cat": "dental_clinic",
+"conf": 0.84,
+"lat": 31.403038,
+"lon": 74.257943
+},
+{
+"name": "SlimLogix",
+"cat": "technical_service",
+"conf": 0.49,
+"lat": 31.40306,
+"lon": 74.257714
+},
+{
+"name": "Al Rehman Estate Property Services",
+"cat": "real_estate_service",
+"conf": 0.35,
+"lat": 31.402858,
+"lon": 74.257363
+},
+{
+"name": "Techmanion",
+"cat": "technical_service",
+"conf": 0.27,
+"lat": 31.402967,
+"lon": 74.257668
+},
+{
+"name": "AR The Dental Studio",
+"cat": "dental_clinic",
+"conf": 0.59,
+"lat": 31.402832,
+"lon": 74.257461
+},
+{
+"name": "Lavish Beauty Hub",
+"cat": "personal_or_beauty_service",
+"conf": 0.72,
+"lat": 31.402488,
+"lon": 74.257505
+},
+{
+"name": "LaPure Water",
+"cat": "event_or_party_service",
+"conf": 0.7,
+"lat": 31.402835,
+"lon": 74.257059
+},
+{
+"name": "Royal care pet clinic",
+"cat": "hospital",
+"conf": 0.8,
+"lat": 31.402528,
+"lon": 74.256899
+},
+{
+"name": "spiffformen",
+"cat": "personal_or_beauty_service",
+"conf": 0.62,
+"lat": 31.40258,
+"lon": 74.25671
+},
+{
+"name": "AceTech Solutions Solar",
+"cat": "b2b_energy_and_utility_service",
+"conf": 0.57,
+"lat": 31.403091,
+"lon": 74.257077
+},
+{
+"name": "Rajput Estate Agency Valencia Town Lahore",
+"cat": "real_estate_service",
+"conf": 0.38,
+"lat": 31.402999,
+"lon": 74.260657
+},
+{
+"name": "Quicktel Solutions",
+"cat": "professional_service",
+"conf": 0.5,
+"lat": 31.402714,
+"lon": 74.260412
+},
+{
+"name": "Snipshots",
+"cat": "professional_service",
+"conf": 0.19,
+"lat": 31.402733,
+"lon": 74.260048
+},
+{
+"name": "Graphicar",
+"cat": "event_or_party_service",
+"conf": 0.03,
+"lat": 31.402765,
+"lon": 74.260049
+},
+{
+"name": "Maveros Engineering Consultants",
+"cat": "building_or_construction_service",
+"conf": 0.55,
+"lat": 31.402875,
+"lon": 74.259966
+},
+{
+"name": "Urdam Tours & Travels (Pvt.) Limited",
+"cat": "corporate_or_business_office",
+"conf": 0.94,
+"lat": 31.402884,
+"lon": 74.26017
+},
+{
+"name": "Medycle Pharmacy",
+"cat": "pharmacy_and_drug_store",
+"conf": 0.16,
+"lat": 31.402924,
+"lon": 74.260328
+},
+{
+"name": "Plot Offer",
+"cat": "real_estate_service",
+"conf": 0.46,
+"lat": 31.40294,
+"lon": 74.260286
+},
+{
+"name": "Creemees",
+"cat": "casual_eatery",
+"conf": 0.78,
+"lat": 31.402992,
+"lon": 74.259787
+},
+{
+"name": "Physio In",
+"cat": "physical_medicine_and_rehabilitation",
+"conf": 0.32,
+"lat": 31.402988,
+"lon": 74.259081
+},
+{
+"name": "Estate Engine",
+"cat": "real_estate_service",
+"conf": 0.56,
+"lat": 31.402974,
+"lon": 74.259185
+},
+{
+"name": "H & Guy Beauty Salon",
+"cat": "personal_or_beauty_service",
+"conf": 0.83,
+"lat": 31.402809,
+"lon": 74.258887
+},
+{
+"name": "Pak Green Builder",
+"cat": "building_or_construction_service",
+"conf": 0.37,
+"lat": 31.40278,
+"lon": 74.259403
+},
+{
+"name": "Pait Pooja",
+"cat": "fast_food_restaurant",
+"conf": 0.64,
+"lat": 31.40247,
+"lon": 74.259756
+},
+{
+"name": "Bravo Bouncers Squad Pakistan",
+"cat": "professional_service",
+"conf": 0.34,
+"lat": 31.402441,
+"lon": 74.259242
+},
+{
+"name": "Vet Leghari Animal Hospital",
+"cat": "hospital",
+"conf": 0.86,
+"lat": 31.402387,
+"lon": 74.259378
+},
+{
+"name": "Fixed Price Shop",
+"cat": "warehouse_club_store",
+"conf": 0.83,
+"lat": 31.402363,
+"lon": 74.259035
+},
+{
+"name": "IT Brain",
+"cat": "technical_service",
+"conf": 0.45,
+"lat": 31.402318,
+"lon": 74.260565
+},
+{
+"name": "Nikah Global Marriage Bureau",
+"cat": "behavioral_or_mental_health_clinic",
+"conf": 0.41,
+"lat": 31.40297,
+"lon": 74.262967
+},
+{
+"name": "H Block Park",
+"cat": "park",
+"conf": 0.42,
+"lat": 31.400824,
+"lon": 74.26205
+},
+{
+"name": "eilaafpakistan",
+"cat": "design_service",
+"conf": 0.55,
+"lat": 31.400626,
+"lon": 74.258934
+},
+{
+"name": "Jogger's Park - Valencia",
+"cat": "park",
+"conf": 0.48,
+"lat": 31.401502,
+"lon": 74.258462
+},
+{
+"name": "Eman Girls Hostel",
+"cat": "lodging",
+"conf": 0.2,
+"lat": 31.399882,
+"lon": 74.254605
+},
+{
+"name": "Saba beauty salon",
+"cat": "personal_or_beauty_service",
+"conf": 0.74,
+"lat": 31.399694,
+"lon": 74.254861
+},
+{
+"name": "Green Land Real Estate",
+"cat": "financial_service",
+"conf": 0.77,
+"lat": 31.398163,
+"lon": 74.258194
+},
+{
+"name": "Jamia Masjid Khizra",
+"cat": "muslim_place_of_worship",
+"conf": 0.72,
+"lat": 31.39754,
+"lon": 74.256688
+},
+{
+"name": "Pizza Nosh",
+"cat": "restaurant",
+"conf": 0.52,
+"lat": 31.396879,
+"lon": 74.255878
+},
+{
+"name": "OIT",
+"cat": "professional_service",
+"conf": 0.31,
+"lat": 31.397222,
+"lon": 74.254683
+},
+{
+"name": "Revora Aesthetics ",
+"cat": "health_care",
+"conf": 0.34,
+"lat": 31.396101,
+"lon": 74.255733
+},
+{
+"name": "Dragon Kitchen",
+"cat": "restaurant",
+"conf": 0.57,
+"lat": 31.396583,
+"lon": 74.255865
+},
+{
+"name": "Lahori Restaurant",
+"cat": "restaurant",
+"conf": 0.9,
+"lat": 31.396647,
+"lon": 74.255845
+},
+{
+"name": "Citi Bank",
+"cat": "bank_or_credit_union",
+"conf": 0.62,
+"lat": 31.400088,
+"lon": 74.264671
+},
+{
+"name": "Stylo Steel Decorators",
+"cat": "manufacturer",
+"conf": 0.32,
+"lat": 31.400653,
+"lon": 74.264144
+},
+{
+"name": "Al-Dawood Estate Builders",
+"cat": "real_estate_service",
+"conf": 0.65,
+"lat": 31.401419,
+"lon": 74.268663
+},
+{
+"name": "Tiny Miny Diaper House and Baby Shop",
+"cat": "fashion_and_apparel_store",
+"conf": 0.2,
+"lat": 31.401343,
+"lon": 74.268705
+},
+{
+"name": "CHICKYY Point",
+"cat": "fast_food_restaurant",
+"conf": 0.97,
+"lat": 31.401327,
+"lon": 74.268649
+},
+{
+"name": "Sheharyar Rent A Car",
+"cat": null,
+"conf": 0.85,
+"lat": 31.401209,
+"lon": 74.26892
+},
+{
+"name": "Khan Bat Repairing Center",
+"cat": "b2b_service",
+"conf": 0.85,
+"lat": 31.40122,
+"lon": 74.268914
+},
+{
+"name": "Tik Tok Food Valley",
+"cat": "restaurant",
+"conf": 0.64,
+"lat": 31.401213,
+"lon": 74.268848
+},
+{
+"name": "body chisel Gym",
+"cat": "gym",
+"conf": 0.57,
+"lat": 31.401463,
+"lon": 74.27018
+},
+{
+"name": "D-Lite Banquet Hall",
+"cat": "event_or_party_service",
+"conf": 0.5,
+"lat": 31.401509,
+"lon": 74.270191
+},
+{
+"name": "Hashmat Supermarket",
+"cat": "food_and_beverage_store",
+"conf": 0.7,
+"lat": 31.40164,
+"lon": 74.271124
+},
+{
+"name": "The cheese club",
+"cat": "fast_food_restaurant",
+"conf": 0.28,
+"lat": 31.400815,
+"lon": 74.271935
+},
+{
+"name": "Burgerita",
+"cat": "restaurant",
+"conf": 0.56,
+"lat": 31.400224,
+"lon": 74.270874
+},
+{
+"name": "Al-Subah Estate and Builders",
+"cat": "real_estate_service",
+"conf": 0.3,
+"lat": 31.399168,
+"lon": 74.271859
+},
+{
+"name": "GLOW School System",
+"cat": "place_of_learning",
+"conf": 0.52,
+"lat": 31.398004,
+"lon": 74.268668
+},
+{
+"name": "Little Sprouts",
+"cat": "preschool",
+"conf": 0.63,
+"lat": 31.398017,
+"lon": 74.268505
+},
+{
+"name": "Home Service's Lahore",
+"cat": "professional_service",
+"conf": 0.25,
+"lat": 31.397887,
+"lon": 74.267975
+},
+{
+"name": "Makeup Industries Lahore Office",
+"cat": "personal_care_and_beauty_store",
+"conf": 0.22,
+"lat": 31.39651,
+"lon": 74.269247
+},
+{
+"name": "Bismillah Food Cottage",
+"cat": "fast_food_restaurant",
+"conf": 0.52,
+"lat": 31.396889,
+"lon": 74.27115
+},
+{
+"name": "Jk Studio",
+"cat": "professional_service",
+"conf": 0.22,
+"lat": 31.396177,
+"lon": 74.271264
+},
+{
+"name": "Hijama Care Clinic",
+"cat": "health_care",
+"conf": 0.44,
+"lat": 31.396364,
+"lon": 74.27236
+},
+{
+"name": "Jiya's Beauty Lounge and Ladies Fitness Gym",
+"cat": "personal_or_beauty_service",
+"conf": 0.7,
+"lat": 31.3968,
+"lon": 74.272411
+},
+{
+"name": "Al-Hamd Estate Services, Builders and Developers",
+"cat": "real_estate_service",
+"conf": 0.64,
+"lat": 31.398563,
+"lon": 74.273432
+},
+{
+"name": "Ah Steel Febricators",
+"cat": "manufacturer",
+"conf": 0.28,
+"lat": 31.399433,
+"lon": 74.27705
+},
+{
+"name": "Kamal Associates",
+"cat": "financial_service",
+"conf": 0.61,
+"lat": 31.399979,
+"lon": 74.274141
+},
+{
+"name": "Chiniot Food Lahore",
+"cat": "event_or_party_service",
+"conf": 0.24,
+"lat": 31.399839,
+"lon": 74.273564
+},
+{
+"name": "Solar Energy Solution",
+"cat": "b2b_energy_and_utility_service",
+"conf": 0.53,
+"lat": 31.399093,
+"lon": 74.27359
+},
+{
+"name": "AB Oil Store & Car wash",
+"cat": "automotive_service",
+"conf": 0.89,
+"lat": 31.401344,
+"lon": 74.272161
+},
+{
+"name": "323 B block, Nasheman e Iqbal phase 2",
+"cat": "historic_site",
+"conf": 0.62,
+"lat": 31.402077,
+"lon": 74.275595
+},
+{
+"name": "Level X Productions & Farm House",
+"cat": "media_service",
+"conf": 0.51,
+"lat": 31.402453,
+"lon": 74.269709
+},
+{
+"name": "Karachi Spice Paratha Roll & Burger, Shawarma",
+"cat": null,
+"conf": 0.85,
+"lat": 31.402265,
+"lon": 74.26955
+},
+{
+"name": "Chick-N-Pizza",
+"cat": "fast_food_restaurant",
+"conf": 0.53,
+"lat": 31.401764,
+"lon": 74.268721
+},
+{
+"name": "Al-Mahad Estate",
+"cat": "real_estate_service",
+"conf": 0.51,
+"lat": 31.401821,
+"lon": 74.268486
+},
+{
+"name": "Sadaf Girls Hostel Naz Town",
+"cat": "lodging",
+"conf": 0.42,
+"lat": 31.402427,
+"lon": 74.267341
+},
+{
+"name": "Naz Town",
+"cat": "community_and_government",
+"conf": 0.35,
+"lat": 31.40226,
+"lon": 74.265603
+},
+{
+"name": "Ghosia cooling center & car ac workshop Lahore",
+"cat": "professional_service",
+"conf": 0.62,
+"lat": 31.402948,
+"lon": 74.264915
+},
+{
+"name": "M.K Estate & Builders",
+"cat": "real_estate_service",
+"conf": 0.65,
+"lat": 31.402755,
+"lon": 74.265014
+},
+{
+"name": "Chai Station",
+"cat": "coffee_shop",
+"conf": 0.63,
+"lat": 31.393811,
+"lon": 74.245427
+},
+{
+"name": "Sports Lounge",
+"cat": "sport_league",
+"conf": 0.39,
+"lat": 31.393773,
+"lon": 74.245463
+},
+{
+"name": "International Pharma Lab",
+"cat": "corporate_or_business_office",
+"conf": 0.36,
+"lat": 31.392727,
+"lon": 74.245052
+},
+{
+"name": "Minaar Store",
+"cat": "fashion_and_apparel_store",
+"conf": 0.31,
+"lat": 31.390932,
+"lon": 74.244259
+},
+{
+"name": "Paradise Hostel For Girls",
+"cat": "lodging",
+"conf": 0.22,
+"lat": 31.385772,
+"lon": 74.244379
+}
+]
+}

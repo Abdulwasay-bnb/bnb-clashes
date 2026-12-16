@@ -5,9 +5,12 @@ Reads OpenStreetMap data (tools/data/dha_rahbar.osm.gz: the OSM API "map" call f
 office, (c) OpenStreetMap contributors, ODbL) and writes assets/office/city.json, which OfficeCity
 (scripts/office/office_city.gd) builds into roads, houses, plazas, trees and the canal.
 
-OSM has the real roads but hardly any buildings here, so the buildings are made up to fit them: DHA-style
-houses (boundary wall, gate, two storeys, flat roof) on plots along the residential streets, some plots
-left empty, and four- or five-storey plazas along the boulevards.
+The buildings are the real ones: Overture Maps' footprints (tools/data/overture_buildings.json.gz, traced
+from satellite imagery by Google and Microsoft), each made a box the shape of its footprint, its front to
+the nearest road: houses (with their front yard's wall and gate), shops and plazas along the big roads,
+sheds. Named places (tools/data/overture_places.json) put their name up on their building. Near the
+office the trees are the real ones too (tools/data/ground_trees.json, from tools/office_ground.py); further
+out they line the streets.
 
 Coordinates in the output are metres, relative to the parking's middle (OfficeFloors.X[0]), in the game's
 frame: x along Main Boulevard Khayaban-e-Amin (south is +x), z across it (the road side of the office is
@@ -23,6 +26,8 @@ import os
 import random
 import xml.etree.ElementTree as ET
 
+from shapely import wkt
+
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
@@ -31,6 +36,10 @@ from shapely import affinity
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, 'data', 'dha_rahbar.osm.gz')
 OUT = os.path.join(HERE, '..', 'assets', 'office', 'city.json')
+BUILDINGS = os.path.join(HERE, 'data', 'overture_buildings.json.gz')
+PLACES = os.path.join(HERE, 'data', 'overture_places.json')
+NEAR_TREES = os.path.join(HERE, 'data', 'ground_trees.json')
+NEAR_GROUND = os.path.join(HERE, 'data', 'ground_near.png')
 
 PIN = (31.389132, 74.2607402)            # the office (Google Maps pin)
 TILT = math.atan(0.0513)                 # the boulevard's lean off north, measured from OSM
@@ -58,6 +67,13 @@ def project(lat, lon):
     gx, gz = z_s, -x_e
     c, s = math.cos(TILT), math.sin(TILT)
     return (gx * c + gz * s, -gx * s + gz * c + SHIFT_Z)
+
+
+def en(e, n):
+    """Metres east and north of the pin to the game frame."""
+    lat = PIN[0] + n / 110574.0
+    lon = PIN[1] + e / (111320.0 * math.cos(math.radians(PIN[0])))
+    return project(lat, lon)
 
 
 def r1(v):
@@ -100,97 +116,37 @@ def main():
     big_lines = [r['line'] for r in out_roads if r['k'] in BIG]
     big_tree = STRtree(big_lines)
 
-    # --- plots along the streets: houses, plazas near the boulevards, some left empty
-    placed = []
-    tree_pts = []
-    houses = []
-    shops = []
-    empty = []
-    taken = []
-
-    def free(poly):
-        if not poly.within(area) or poly.intersects(PLOT) or poly.intersects(road_area):
-            return False
-        for q in taken_tree_query(poly):
-            if q.intersects(poly):
-                return False
-        return True
-
-    grid = {}
-
-    def cells(poly):
-        x0, z0, x1, z1 = poly.bounds
-        for i in range(int(math.floor(x0 / 40)), int(math.floor(x1 / 40)) + 1):
-            for j in range(int(math.floor(z0 / 40)), int(math.floor(z1 / 40)) + 1):
-                yield (i, j)
-
-    def taken_tree_query(poly):
-        seen = set()
-        for c in cells(poly):
-            for idx in grid.get(c, ()):
-                if idx not in seen:
-                    seen.add(idx)
-                    yield taken[idx]
-
-    def take(poly):
-        taken.append(poly)
-        for c in cells(poly):
-            grid.setdefault(c, []).append(len(taken) - 1)
-
     marks, islands, signals, keepout = landmarks(out_roads, road_area)
+    drive = [r for r in out_roads if r['k'] not in ('path', 'footway', 'construction')]
+    carriage = unary_union([r['line'].buffer(r['w'] / 2.0 + 0.5, cap_style=2) for r in drive])
+    blds, solid = real_buildings(drive, area, unary_union([m['poly'] for m in marks] + [PLOT]))
+    signs = place_signs(blds, area)
     for m in marks:
-        take(m.pop('poly'))
-    for r in sorted(out_roads, key=lambda r: -r['o']):
-        if r['k'] in ('path', 'footway', 'construction'):
+        m.pop('poly')
+
+    # --- trees: near the office the real ones, further out along the streets' verges
+    near = Polygon([en(-REACH_NEAR, -REACH_NEAR), en(REACH_NEAR, -REACH_NEAR), en(REACH_NEAR, REACH_NEAR), en(-REACH_NEAR, REACH_NEAR)])
+    tree_pts = []
+    for e, n, rad in json.load(open(NEAR_TREES))['trees']:
+        x, z = en(e, n)
+        tree_pts.append([r1(x), r1(z), 0 if rad < 2.2 else (1 if rad > 2.9 else 2)])
+    for r in drive:
+        if r['k'] == 'service':
             continue
-        line = r['line']
-        L = line.length
+        line, L = r['line'], r['line'].length
         for side in (1, -1):
-            s = random.uniform(2.0, 8.0)
-            while s < L - 6.0:
-                a = line.interpolate(s)
-                b = line.interpolate(min(s + 1.0, L))
-                dx, dz = b.x - a.x, b.y - a.y
-                n = math.hypot(dx, dz) or 1.0
-                ux, uz = dx / n, dz / n
-                nx, nz = -uz * side, ux * side         # away from the road
-                near_big = min((g.distance(a) for g in big_tree.geometries.take(big_tree.query(a.buffer(70)))), default=999)
-                shop = near_big < 55.0 or r['k'] in BIG
-                width = random.choice([18.0, 20.0, 22.0]) if shop else random.choice([11.0, 11.0, 13.5, 13.5, 16.0, 20.0])
-                depth = random.uniform(18.0, 22.0) if shop else (width * 1.75 if width < 15 else random.uniform(24.0, 28.0))
-                front = r['w'] / 2.0 + 3.0
-                cx = a.x + ux * width / 2.0 + nx * (front + depth / 2.0)
-                cz = a.y + uz * width / 2.0 + nz * (front + depth / 2.0)
-                poly = affinity.rotate(box(-width / 2, -depth / 2, width / 2, depth / 2), math.atan2(uz, ux), origin=(0, 0), use_radians=True)
-                poly = affinity.translate(poly, cx, cz)
-                if free(poly):
-                    take(poly)
-                    # Godot yaw: local +x along the road, the front (gate) on local -z, facing the road
-                    yaw = math.atan2(-uz, ux) + (math.pi if side == -1 else 0.0)
-                    if shop:
-                        floors = random.choice([4, 4, 5, 5, 3])
-                        shops.append([r1(cx), r1(cz), round(yaw, 3), r1(width), r1(depth), floors, random.randrange(8)])
-                    elif random.random() < 0.22:
-                        empty.append([r1(cx), r1(cz), round(yaw, 3), r1(width), r1(depth)])
-                    else:
-                        floors = 2 if random.random() < 0.8 else (1 if random.random() < 0.5 else 3)
-                        houses.append([r1(cx), r1(cz), round(yaw, 3), r1(width), r1(depth), floors, random.randrange(10)])
-                    s += width + (0.0 if shop else random.choice([0.0, 0.0, 0.0, 0.5]))
-                else:
-                    s += 3.0
-            # trees along the verge
             t = random.uniform(3.0, 12.0)
-            while t < L and r['k'] not in ('service',):
+            while t < L:
                 a = line.interpolate(t)
                 b = line.interpolate(min(t + 1.0, L))
                 dx, dz = b.x - a.x, b.y - a.y
                 n = math.hypot(dx, dz) or 1.0
                 off = r['w'] / 2.0 + 1.4
                 p = Point(a.x - dz / n * off * side, a.y + dx / n * off * side)
-                if area.contains(p) and not PLOT.buffer(2).contains(p) and random.random() < 0.6:
+                # near the office the imagery has the trees, but not the boulevards' palms (too small to pick out)
+                if area.contains(p) and (r['k'] in BIG or not near.contains(p)) and not PLOT.buffer(2).contains(p) and random.random() < 0.6:
                     tree_pts.append([r1(p.x), r1(p.y), random.randrange(3)])
                 t += random.uniform(9.0, 16.0)
-    # big roads: palms in the middle of the boulevards (between the two carriageways)
     for park in parks:
         park = park.intersection(area)
         if park.is_empty:
@@ -199,13 +155,17 @@ def main():
         for i in range(int((x1 - x0) / 9) + 1):
             for j in range(int((z1 - z0) / 9) + 1):
                 p = Point(x0 + i * 9 + random.uniform(-3, 3), z0 + j * 9 + random.uniform(-3, 3))
-                if park.contains(p) and not road_area.contains(p) and random.random() < 0.7:
+                if park.contains(p) and not near.contains(p) and not road_area.contains(p) and random.random() < 0.7:
                     tree_pts.append([r1(p.x), r1(p.y), random.randrange(3)])
-
-    # no tree on a carriageway (a narrow median puts one side's verge on the other carriageway)
-    carriage = unary_union([r['line'].buffer(r['w'] / 2.0 + 0.5, cap_style=2) for r in out_roads if r['k'] not in ('path', 'footway')])
-    tree_pts = [t for t in tree_pts if not carriage.contains(Point(t[0], t[1]))]
-    # nothing growing on the landmarks, the islands' monuments, the signals
+    # none on a carriageway, in a building or its yard, on a landmark or in the parking
+    st = STRtree(solid)
+    keep = []
+    for t in tree_pts:
+        p = Point(t[0], t[1])
+        if carriage.contains(p) or PLOT.buffer(1.5).contains(p) or any(solid[i].buffer(0.6).contains(p) for i in st.query(p.buffer(1))):
+            continue
+        keep.append(t)
+    tree_pts = keep
     if keepout:
         ko = STRtree(keepout)
         tree_pts = [t for t in tree_pts if not any(keepout[i].contains(Point(t[0], t[1])) for i in ko.query(Point(t[0], t[1])))]
@@ -229,39 +189,43 @@ def main():
 
     # --- collision: boxes [cx, cz, ux, uz, half_len, half_wid] (u: the box's long axis)
     walls = []
-    for hs in houses + shops:
-        cx, cz, yaw, wd, dp = hs[:5]
-        ux, uz = math.cos(yaw), -math.sin(yaw)      # the box's width axis (along the road)
-        walls.append([cx, cz, round(ux, 3), round(uz, 3), r1(wd / 2), r1(dp / 2)])
+    for b in blds:     # the building and its front yard
+        cx, cz, yaw, wd, dp, yd = b[0], b[1], b[2], b[3], b[4], b[8]
+        ux, uz = math.cos(yaw), -math.sin(yaw)       # along its front
+        fx, fz = math.sin(yaw), math.cos(yaw)        # to its back
+        walls.append([r1(cx - fx * yd / 2), r1(cz - fz * yd / 2), round(ux, 3), round(uz, 3), r1(wd / 2), r1(dp / 2 + yd / 2)])
     walls += water_walls
 
     out = {
-        'credit': 'Roads: (c) OpenStreetMap contributors, ODbL. Buildings made up to fit them.',
+        'credit': 'Roads: (c) OpenStreetMap contributors (ODbL). Buildings and places: Overture Maps Foundation.',
         'roads': [{'k': r['k'], 'w': r['w'], 'o': r['o'], 'ow': 1 if r['ow'] else 0,
                    'p': [v for xy in r['line'].coords for v in (r1(xy[0]), r1(xy[1]))]} for r in out_roads],
         'marks': marks, 'islands': islands, 'signals': signals, 'lights': lights,
-        'houses': houses, 'shops': shops, 'empty': empty, 'trees': tree_pts, 'water': out_water, 'walls': walls,
+        'blds': blds, 'signs': signs, 'trees': tree_pts, 'water': out_water, 'walls': walls,
+        'ground': ground_classes(),
         'bounds': [-LIMIT_X, -LIMIT_Z, LIMIT_X, LIMIT_Z],
     }
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, 'w') as f:
         json.dump(out, f, separators=(',', ':'))
-    print('roads', len(out_roads), 'houses', len(houses), 'shops', len(shops), 'empty', len(empty),
+    print('roads', len(out_roads), 'buildings', len(blds), 'signs', len(signs),
           'trees', len(tree_pts), 'marks', len(marks), 'islands', len(islands), 'lights', len(lights), 'water', len(out_water), 'walls', len(walls), 'bytes', os.path.getsize(OUT))
 
 
 # ---------------------------------------------------------------- landmarks
-# Where the real ones are, in game coordinates (see the module doc): the chowk where Main Boulevard
-# Khayaban-e-Amin and Valencia's boulevard meet Ali Akbar Road (Defence Road), about 210 m north of the
-# office, the two societies' gates on their boulevards either side of it, and the petrol pump and
-# Bhatti Hotel on Ali Akbar Road by the chowk. OSM doesn't have these, so they were placed by hand.
+# The real things OSM doesn't have, placed by hand from satellite imagery (game coordinates unless EN:
+# metres east and north of the office pin): the chowk where Main Boulevard Khayaban-e-Amin and Valencia's
+# boulevard meet Ali Akbar Road (Defence Road), about 210 m north of the office; the two societies' gates
+# either side of it (Valencia's double arch is in the imagery); the petrol pump on the chowk's south-east
+# corner (its forecourt, the long canopy, the shop, the little mosque). Bhatti Hotel and the other shops
+# are Overture places: their names go up on their own buildings (place_signs).
 KHAYABAN_GATE = (-160.0, 26.0)          # on Khayaban-e-Amin's boulevard, before the chowk
-VALENCIA_GATE = (-262.0, 59.5)          # on Valencia's boulevard, past the chowk
+VALENCIA_GATE = (-252.0, 60.0)          # on Valencia's boulevard, just past the chowk
 CHOWK = (-206.0, 40.0)                  # the middle of the junction
-CHOWK_ISLAND = (-229.0, 59.8)           # the monument at the head of Valencia's boulevard median
+CHOWK_ISLAND = (-229.0, 59.8)           # the grass at the head of Valencia's boulevard median
 SIGNALS = [(-192.0, 31.3), (-224.0, 52.4), (-194.0, -26.0), (-226.0, 98.0)]   # on each carriageway into the chowk
-FUEL = (-175.0, -90.0, 34.0, 26.0)      # (near x, z, width along the road, depth)
-BHATTI = (-180.0, 80.0, 22.0, 17.0)
+FUEL_EN = (32.5, 155.0, 55.0, 60.0)     # the petrol pump's compound: centre east, north; along the road, deep
+REACH_NEAR = 420.0                      # the ground and trees from the imagery reach this far each way (office_ground.py)
 
 
 def _unit(dx, dz):
@@ -366,7 +330,7 @@ def landmarks(roads, road_area):
     lo, hi = _free_gap(CHOWK_ISLAND, v, carriage)
     m = (lo + hi) / 2.0
     ic = (CHOWK_ISLAND[0] + v[0] * m, CHOWK_ISLAND[1] + v[1] * m)
-    islands.append([r1(ic[0]), r1(ic[1]), r1(min((hi - lo) / 2.0 - 0.4, 4.0)), 1])
+    islands.append([r1(ic[0]), r1(ic[1]), r1(min((hi - lo) / 2.0 - 0.4, 4.0)), 0])
     keepout.append(Point(ic).buffer(3.0))
     # the roundabouts OSM has: an island inside each ring
     rings = [r for r in roads if r['ring']]
@@ -397,13 +361,144 @@ def landmarks(roads, road_area):
         px, pz = s[0] + left[0] * t, s[1] + left[1] * t
         signals.append([r1(px), r1(pz), round(u[0], 3), round(u[1], 3), r1(b - a)])
         keepout.append(Point(px, pz).buffer(1.2))
-    # the petrol pump and Bhatti Hotel, on Ali Akbar Road
-    primary = [r['line'] for r in roads if r['k'] == 'primary']
-    for kind, (x, z, W, D), name in (('fuel', FUEL, 'PETROL PUMP'), ('hotel', BHATTI, 'BHATTI HOTEL')):
-        cx, cz, yaw, poly = _beside((x, z), primary, road_area, W, D)
-        marks.append({'k': kind, 'name': name, 'x': r1(cx), 'z': r1(cz), 'yaw': round(yaw, 3), 'w': W, 'd': D, 'poly': poly})
-        keepout.append(poly.buffer(1.0))
+    # the petrol pump: its frame runs along Ali Akbar Road (local +x east), its back to the south
+    e, n, W, D = FUEL_EN
+    cx, cz = en(e, n)
+    east = _unit(*(b - a for a, b in zip(en(e, n), en(e + 1, n))))
+    line = min((r['line'] for r in roads if r['k'] == 'primary'), key=lambda l: l.distance(Point(cx, cz)))
+    ux, uz = _dir_at(line, Point(cx, cz))
+    if ux * east[0] + uz * east[1] < 0:
+        ux, uz = -ux, -uz
+    poly = affinity.translate(affinity.rotate(box(-W / 2, -D / 2, W / 2, D / 2), math.atan2(uz, ux), origin=(0, 0), use_radians=True), cx, cz)
+    marks.append({'k': 'fuel', 'name': 'PETROL PUMP', 'x': r1(cx), 'z': r1(cz), 'yaw': round(math.atan2(-uz, ux), 3), 'w': W, 'd': D, 'poly': poly})
+    keepout.append(poly.buffer(1.0))
     return marks, islands, signals, keepout
+
+
+# ---------------------------------------------------------------- the real buildings
+SIGN_NAMES = {'Bhatti Karahi Tikka and Fish Seller': 'BHATTI HOTEL\nKarahi · Tikka · Fish'}
+
+
+def real_buildings(drive, area, avoid):
+    """Overture's footprints as boxes: [cx, cz, yaw, width, depth, floors, style, kind, yard] (kind 0 house,
+    1 shop or plaza, 2 shed; yard: how deep the walled front yard is), and each one's solid outline."""
+    tree = STRtree([r['line'] for r in drive])
+    rng = random.Random(2412)
+    out, solid = [], []
+    for b in json.load(gzip.open(BUILDINGS, 'rt'))['buildings']:
+        g = wkt.loads(b['wkt'])
+        for poly in getattr(g, 'geoms', [g]):
+            p = Polygon([project(lat, lon) for lon, lat in poly.exterior.coords])
+            if not p.is_valid:
+                p = p.buffer(0)
+            if p.is_empty or p.area < 20.0 or not p.within(area) or p.intersects(avoid):
+                continue
+            rect = p.minimum_rotated_rectangle
+            if p.area > 600.0 and p.area / rect.area < 0.8:
+                # several houses or shops traced as one shape: a plot-sized building in each part that's built on
+                for q in _split(p, rect):
+                    _add(q, q.minimum_rotated_rectangle, drive, tree, rng, out, solid)
+                continue
+            _add(p, rect, drive, tree, rng, out, solid)
+    return out, solid
+
+
+def _on_big(geom, drive, tree, reach):
+    """Is a boulevard or main road's kerb within reach of geom?"""
+    return any(drive[j]['k'] in BIG and drive[j]['line'].distance(geom) < drive[j]['w'] / 2.0 + reach
+               for j in tree.query(geom.buffer(reach + 20)))
+
+
+def _split(p, rect):
+    """A merged footprint cut into house plots (about 11 x 20 m) along its rectangle; the plots it mostly covers."""
+    c = list(rect.exterior.coords)[:4]
+    ax = _unit(c[1][0] - c[0][0], c[1][1] - c[0][1]); L1 = math.dist(c[0], c[1])
+    az = _unit(c[3][0] - c[0][0], c[3][1] - c[0][1]); L2 = math.dist(c[0], c[3])
+    if L1 < L2:
+        ax, az, L1, L2 = az, ax, L2, L1
+    n1 = max(1, round(L1 / 11.0)); n2 = max(1, round(L2 / 20.0))
+    o = min(c, key=lambda q: ((q[0] - rect.centroid.x) * ax[0] + (q[1] - rect.centroid.y) * ax[1]) + ((q[0] - rect.centroid.x) * az[0] + (q[1] - rect.centroid.y) * az[1]))
+    out = []
+    for i in range(n1):
+        for j in range(n2):
+            a, b = L1 / n1, L2 / n2
+            pts = [(o[0] + ax[0] * (i + u) * a + az[0] * (j + v) * b, o[1] + ax[1] * (i + u) * a + az[1] * (j + v) * b)
+                   for u, v in ((0.08, 0.06), (0.92, 0.06), (0.92, 0.94), (0.08, 0.94))]
+            cell = Polygon(pts)
+            if cell.is_valid and cell.intersection(p).area > 0.55 * cell.area:
+                out.append(cell)
+    return out
+
+
+def _add(p, rect, drive, tree, rng, out, solid):
+    """One building: its box, kind, floors and front yard (see real_buildings)."""
+    c = list(rect.exterior.coords)[:4]
+    cen = rect.centroid
+    area_m2 = p.area
+    on_big = _on_big(rect, drive, tree, 12.0 if area_m2 < 600 else 30.0)
+    # the front: the side nearest a road (a shop on a main road: the side nearest the main road)
+    best = None
+    for i in range(4):
+        a, b2 = c[i], c[(i + 1) % 4]
+        mid = Point((a[0] + b2[0]) / 2, (a[1] + b2[1]) / 2)
+        near = [(drive[j]['line'].distance(mid), drive[j]) for j in tree.query(mid.buffer(80))
+                if not on_big or drive[j]['k'] in BIG]
+        d, rd = min(near, key=lambda t: t[0]) if near else (999.0, None)
+        if best is None or d < best[0]:
+            best = (d, i, mid, rd)
+    d, i, mid, rd = best
+    w = math.dist(c[i], c[(i + 1) % 4])
+    dp = math.dist(c[(i + 1) % 4], c[(i + 2) % 4])
+    nx, nz = _unit(mid.x - cen.x, mid.y - cen.y)          # out of the front
+    yaw = math.atan2(-nx, -nz)                            # local -z out of the front
+    road_w = rd['w'] if rd else 6.0
+    if on_big:
+        kind, floors = 1, (2 if area_m2 < 150 else rng.choice([3, 3, 4, 2]))
+    elif area_m2 > 1000.0:
+        kind, floors = 2, 1
+    else:
+        kind, floors = 0, (1 if area_m2 < 90 else (3 if rng.random() < 0.1 else 2))
+    yard = 0.0
+    if kind == 0 and rd is not None:
+        gap = d - road_w / 2.0 - 2.9
+        yard = min(gap, 9.0) if gap >= 1.5 else 0.0
+    out.append([r1(cen.x), r1(cen.y), round(yaw, 3), r1(w), r1(dp), floors, rng.randrange(10), kind, r1(yard)])
+    solid.append(rect.union(affinity.translate(rect, nx * yard, nz * yard)).convex_hull if yard else rect)
+
+
+def ground_classes():
+    """The ground near the office (office_ground.py): where its square sits, and its classes, one byte a
+    2 m square, gzipped and base64'd."""
+    import base64
+    import numpy as np
+    from PIL import Image
+    cls = np.asarray(Image.open(NEAR_GROUND))[..., 0].astype(np.uint8)
+    x, z = en(0, 0)
+    return {'x': r1(x), 'z': r1(z), 'tilt': round(TILT, 5), 'reach': REACH_NEAR, 'size': int(cls.shape[0]),
+            'cls': base64.b64encode(gzip.compress(cls.tobytes(), 9)).decode()}
+
+
+def place_signs(blds, area):
+    """Overture's named places (shops, restaurants, the school...): the name on the nearest building's
+    front, within 25 m, up to three on one (a row of shops is often one footprint). [building index, text]."""
+    pts = [Point(b[0], b[1]) for b in blds]
+    tree = STRtree(pts)
+    used, out = {}, []
+    places = sorted(json.load(open(PLACES))['places'], key=lambda p: -p['conf'])
+    for pl in places:
+        if pl['conf'] < 0.45 or not pl['name']:
+            continue
+        p = Point(*project(pl['lat'], pl['lon']))
+        if not area.contains(p):
+            continue
+        near = [(pts[i].distance(p), int(i)) for i in tree.query(p.buffer(25))]
+        near = [t for t in near if used.get(t[1], 0) < (3 if blds[t[1]][3] > 14 else 1) and t[0] < 25]
+        if not near:
+            continue
+        i = min(near)[1]
+        used[i] = used.get(i, 0) + 1
+        out.append([i, SIGN_NAMES.get(pl['name'], pl['name'])[:48]])
+    return out
 
 
 def street_lights(roads, keepout, area):

@@ -1,12 +1,15 @@
 class_name OfficeCity
 extends RefCounted
 ## The neighbourhood round the office on the ground level: about 1.5 km of DHA Rahbar's real roads in
-## every direction (OpenStreetMap), with houses, plazas, trees and the canal made to fit them
-## (tools/office_city.py writes assets/office/city.json). Walk, ride or drive anywhere in it.
+## every direction (OpenStreetMap), its real buildings (Overture Maps' footprints: houses with their walled
+## front yards, shops and plazas on the big roads, sheds) with the real shops' names up, the canal, and
+## near the office the real ground (grass, fields, the red clay court, what's paved) and trees, read off
+## satellite imagery (tools/office_ground.py, tools/office_city.py write assets/office/city.json).
+## Walk, ride or drive anywhere in it.
 ##
 ## It is built in square chunks as you come near (a few a frame) and each chunk hides past SHOW metres,
-## so the browser only ever draws the part round you. Collision is the plots (houses and plazas behind
-## their boundary walls) and the canal's banks, looked up in a grid.
+## so the browser only ever draws the part round you. Collision is the buildings with their front yards
+## and the canal's banks, looked up in a grid.
 ##
 ## Collision also has every tree trunk, lamp post and signal pole, the landmarks (the gates' pillars, the
 ## petrol pump's canopy posts and pumps, Bhatti Hotel) and the roundabouts' islands; and the traffic
@@ -36,7 +39,7 @@ var main
 var ox := 0.0
 var data: Dictionary = {}
 var grid := {}                  # Vector2i -> PackedFloat32Array, 6 floats a box (cx, cz, ux, uz, half along u, half across)
-var chunks := {}                # Vector2i -> {roads, houses, shops, empty, trees, water}
+var chunks := {}                # Vector2i -> {roads, blds, signs, trees, water, ...}
 var built := {}                 # Vector2i -> Node3D
 var root: Node3D
 var flat_m: StandardMaterial3D
@@ -67,6 +70,32 @@ func setup(m) -> void:
 	g.mesh = pm; g.material_override = _flat(GROUND, 1.0); g.position = Vector3(ox, -0.06, 0)
 	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(g)
+	_near_ground()
+
+
+## The real ground round the office (office_ground.py): a square of 2 m cells, each grass, under trees,
+## dirt or field, paved or built, or red clay, drawn with a little noise so it isn't blocky. It lies
+## turned with the map (the game's x runs along the boulevard, a little off south).
+func _near_ground() -> void:
+	var gd: Dictionary = data.get("ground", {})
+	if gd.is_empty(): return
+	var n: int = gd.size
+	var bytes := Marshalls.base64_to_raw(String(gd.cls)).decompress(n * n, FileAccess.COMPRESSION_GZIP)
+	if bytes.size() != n * n: push_warning("city ground didn't unpack"); return
+	var img := Image.create_from_data(n, n, false, Image.FORMAT_R8, bytes)
+	var tex := ImageTexture.create_from_image(img)
+	var mat := ShaderMaterial.new(); mat.shader = load("res://scripts/office/office_ground.gdshader")
+	mat.set_shader_parameter("cls", tex)
+	mat.set_shader_parameter("cells", float(n))
+	mat.set_shader_parameter("edge", GROUND)
+	var reach: float = gd.reach
+	var pm := PlaneMesh.new(); pm.size = Vector2(reach * 2.0, reach * 2.0)
+	var mi := MeshInstance3D.new(); mi.mesh = pm; mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var t: float = gd.tilt
+	var east := Vector3(-sin(t), 0, -cos(t)); var south := Vector3(cos(t), 0, -sin(t))
+	mi.transform = Transform3D(Basis(east, Vector3.UP, south), Vector3(ox + float(gd.x), -0.05, float(gd.z)))
+	root.add_child(mi)
 
 
 func _flat(c: Color, rough: float) -> StandardMaterial3D:
@@ -128,8 +157,11 @@ func _index() -> void:
 		_wall(isl[0], isl[1], 1.0, 0.0, r * 0.82, r * 0.82)
 		_wall(isl[0], isl[1], 0.7071, 0.7071, r * 0.82, r * 0.82)
 	for m in data.get("marks", []): _mark_walls(m)
-	for kind in ["houses", "shops", "empty", "trees"]:
+	for kind in ["blds", "trees"]:
 		for h in data[kind]: _chunk(float(h[0]), float(h[1]))[kind].append(h)
+	for sg in data.get("signs", []):
+		var h: Array = data.blds[int(sg[0])]
+		_chunk(float(h[0]), float(h[1])).signs.append(sg)
 	for r in data.roads:
 		var p: Array = r.p
 		for i in range(0, p.size() - 2, 2):     # each segment goes to the chunk of its middle
@@ -147,7 +179,7 @@ func _index() -> void:
 
 func _chunk(x: float, z: float) -> Dictionary:
 	var k := _key(x, z, CHUNK)
-	if not chunks.has(k): chunks[k] = {roads = [], houses = [], shops = [], empty = [], trees = [], water = [], lights = [], signals = [], islands = [], marks = []}
+	if not chunks.has(k): chunks[k] = {roads = [], blds = [], signs = [], trees = [], water = [], lights = [], signals = [], islands = [], marks = []}
 	return chunks[k]
 
 
@@ -210,9 +242,8 @@ func _build(k: Vector2i) -> void:
 	var wet := Mesher.new()
 	for rs in ch.roads: _road(flat, rs[0], int(rs[1]))
 	for ws in ch.water: _water(flat, wet, ws[0], int(ws[1]))
-	for e in ch.empty: _empty(flat, e)
-	for h in ch.houses: _house(flat, bld, h)
-	for s in ch.shops: _shop(flat, bld, s)
+	for h in ch.blds: _bld(flat, bld, h)
+	_signs(bld, node, ch.signs)
 	for isl in ch.islands: _island(flat, bld, node, isl)
 	for m in ch.marks: _mark(flat, bld, node, m)
 	for sg in ch.signals: _signal(bld, node, sg)
@@ -286,59 +317,96 @@ func _frame(h: Array) -> Array:
 	return [Vector2(float(h[0]), float(h[1])), ax, fz]
 
 
-func _empty(f: Mesher, e: Array) -> void:
-	var fr := _frame(e)
-	f.quad_flat(fr[0], fr[1], fr[2], float(e[3]) * 0.5 - 0.3, float(e[4]) * 0.5 - 0.3, 0.008, Color(0.56, 0.48, 0.36))
-
-
-## A DHA house on its plot: boundary wall with a gate, a front lawn and driveway, the house at the back
-## with a porch slab over the door and a parapet round the flat roof.
-func _house(f: Mesher, b: Mesher, h: Array) -> void:
+## A real building (Overture's footprint), its front (local -z) to the nearest road.
+## kind 0: a house: windows on every floor, a parapet round the flat roof, the stair tower and water tank
+## on it, and in front its walled yard (lawn, the drive, the steel gate) under the porch slab.
+## 1: shops and offices: glass shop fronts under a canopy and sign boards, offices upstairs.
+## 2: a shed or hall: one tall plain storey.
+func _bld(f: Mesher, b: Mesher, h: Array) -> void:
 	var fr := _frame(h)
 	var c: Vector2 = fr[0]; var ax: Vector2 = fr[1]; var fz: Vector2 = fr[2]
 	var W: float = float(h[3]) * 0.5; var D: float = float(h[4]) * 0.5
-	var floors: int = h[5]; var style: int = h[6]
-	var col: Color = HOUSE_COLS[style % HOUSE_COLS.size()]
-	var wallc := col.darkened(0.12)
+	var floors: int = h[5]; var style: int = h[6]; var kind: int = h[7]; var yd: float = h[8]
 	var P := func(x: float, z: float) -> Vector2: return c + ax * x + fz * z
-	# the yard: lawn, and a paved drive on the gate side
-	f.quad_flat(c, ax, fz, W - 0.2, D - 0.2, 0.008, Color(0.33, 0.45, 0.22) if style % 3 != 0 else Color(0.6, 0.58, 0.54))
-	var gx := -W + 2.2 if style % 2 == 0 else W - 2.2
-	f.quad_flat(P.call(gx, -D * 0.45), ax, fz, 1.8, D * 0.55, 0.012, Color(0.55, 0.54, 0.52))
-	# the boundary wall, the gate in the front wall
-	var bh := 1.9
-	b.box(P.call(0, D - 0.1), ax, fz, W, 0.12, 0.0, bh, wallc, 0)
-	b.box(P.call(-W + 0.1, 0), ax, fz, 0.12, D, 0.0, bh, wallc, 0)
-	b.box(P.call(W - 0.1, 0), ax, fz, 0.12, D, 0.0, bh, wallc, 0)
-	var g0 := gx - 1.8; var g1 := gx + 1.8
-	if g0 > -W: b.box(P.call((-W + g0) * 0.5, -D + 0.1), ax, fz, (g0 + W) * 0.5, 0.12, 0.0, bh, wallc, 0)
-	if g1 < W: b.box(P.call((g1 + W) * 0.5, -D + 0.1), ax, fz, (W - g1) * 0.5, 0.12, 0.0, bh, wallc, 0)
-	b.box(P.call(gx, -D + 0.1), ax, fz, 1.8, 0.05, 0.0, 1.8, Color(0.16, 0.16, 0.17), 0)      # the steel gate
-	# the house: across the plot's width, set back behind the lawn
-	var hz0 := -D + D * 0.72; var hz1 := D - 1.2
+	if kind == 1:
+		var col: Color = SHOP_COLS[style % SHOP_COLS.size()]
+		var top := 4.4 + 3.4 * (floors - 1)
+		f.quad_flat(c - fz * (D + 1.5), ax, fz, W, 1.5, 0.014, Color(0.6, 0.58, 0.55))     # the paved front
+		b.box(c, ax, fz, W, D, 0.0, top, col, 2, float(style))
+		b.box(c, ax, fz, W, D, top, top + 1.0, col.darkened(0.1), 0)
+		b.box(c, ax, fz, W - 0.25, D - 0.25, top + 0.96, top + 0.98, Color(0.5, 0.5, 0.5), 0)
+		b.box(c - fz * (D + 0.9), ax, fz, W, 0.9, 4.25, 4.45, col.darkened(0.3), 0)        # the canopy over the shop fronts
+		return
+	if kind == 2:
+		var sc: Color = [Color(0.72, 0.72, 0.74), Color(0.62, 0.6, 0.56), Color(0.8, 0.78, 0.72)][style % 3]
+		b.box(c, ax, fz, W, D, 0.0, 7.5, sc, 0)
+		b.box(c, ax, fz, W + 0.05, D + 0.05, 7.5, 7.9, sc.darkened(0.15), 0)
+		return
+	var col: Color = HOUSE_COLS[style % HOUSE_COLS.size()]
 	var top := 3.3 * floors
-	b.box(P.call(0, (hz0 + hz1) * 0.5), ax, fz, W - 1.0, (hz1 - hz0) * 0.5, 0.0, top, col, 1)
-	b.box(P.call(0, (hz0 + hz1) * 0.5), ax, fz, W - 1.0, (hz1 - hz0) * 0.5, top, top + 0.9, col.darkened(0.05), 0)   # the parapet
-	b.box(P.call(0, (hz0 + hz1) * 0.5), ax, fz, W - 1.25, (hz1 - hz0) * 0.5 - 0.25, top + 0.86, top + 0.88, Color(0.55, 0.52, 0.5), 0)   # the roof inside it
-	b.box(P.call(0, hz0 - 1.0), ax, fz, W - 1.0, 1.0, 3.0, 3.25, col.darkened(0.2), 0)          # porch slab
-	if floors > 1:     # a stair tower on the roof and a water tank
-		b.box(P.call(W * 0.45, hz1 - 2.0), ax, fz, 1.6, 1.6, top, top + 2.6, col, 1)
-		b.box(P.call(-W * 0.4, hz1 - 1.5), ax, fz, 0.6, 0.6, top + 0.9, top + 2.1, Color(0.15, 0.15, 0.16), 0)
+	b.box(c, ax, fz, W, D, 0.0, top, col, 1)
+	b.box(c, ax, fz, W, D, top, top + 0.9, col.darkened(0.05), 0)                              # the parapet
+	b.box(c, ax, fz, W - 0.25, D - 0.25, top + 0.86, top + 0.88, Color(0.55, 0.52, 0.5), 0)   # the roof inside it
+	if floors > 1 and W > 2.5 and D > 2.5:     # a stair tower on the roof and a water tank
+		var t := minf(1.6, minf(W, D) * 0.35)
+		b.box(P.call(W - t - 0.4, D - t - 0.4), ax, fz, t, t, top, top + 2.6, col, 1)
+		b.box(P.call(-W * 0.5, D * 0.4), ax, fz, 0.6, 0.6, top + 0.9, top + 2.1, Color(0.15, 0.15, 0.16), 0)
+	b.box(P.call(0, -D - 0.5), ax, fz, maxf(W - 0.6, 0.5), 0.5, 3.0, 3.25, col.darkened(0.2), 0)   # porch slab
+	if yd < 1.0: return
+	# the front yard: lawn, the paved drive to the gate, the boundary wall
+	var wallc := col.darkened(0.12)
+	var bh := 1.9
+	var yz := -D - yd * 0.5
+	f.quad_flat(P.call(0, yz), ax, fz, W, yd * 0.5, 0.008, Color(0.33, 0.45, 0.22) if style % 3 != 0 else Color(0.6, 0.58, 0.54))
+	var gx := -W + 2.0 if style % 2 == 0 else W - 2.0
+	if W < 2.6: gx = 0.0
+	f.quad_flat(P.call(gx, yz), ax, fz, minf(1.7, W), yd * 0.5, 0.012, Color(0.55, 0.54, 0.52))
+	for sx in [-1.0, 1.0]: b.box(P.call(sx * (W - 0.1), yz), ax, fz, 0.12, yd * 0.5, 0.0, bh, wallc, 0)
+	var fzz := -D - yd + 0.1
+	var g0 := gx - 1.7; var g1 := gx + 1.7
+	if g0 > -W: b.box(P.call((-W + g0) * 0.5, fzz), ax, fz, (g0 + W) * 0.5, 0.12, 0.0, bh, wallc, 0)
+	if g1 < W: b.box(P.call((g1 + W) * 0.5, fzz), ax, fz, (W - g1) * 0.5, 0.12, 0.0, bh, wallc, 0)
+	b.box(P.call(gx, fzz), ax, fz, minf(1.7, W), 0.05, 0.0, 1.8, Color(0.16, 0.16, 0.17), 0)      # the steel gate
 
 
-## A plaza along the boulevard: shops behind glass on the ground floor under sign boards, offices above.
-func _shop(f: Mesher, b: Mesher, s: Array) -> void:
-	var fr := _frame(s)
-	var c: Vector2 = fr[0]; var ax: Vector2 = fr[1]; var fz: Vector2 = fr[2]
-	var W: float = float(s[3]) * 0.5; var D: float = float(s[4]) * 0.5
-	var floors: int = s[5]; var style: int = s[6]
-	var col: Color = SHOP_COLS[style % SHOP_COLS.size()]
-	var top := 4.4 + 3.4 * (floors - 1)
-	f.quad_flat(c - fz * (D + 1.5), ax, fz, W, 1.5, 0.014, Color(0.6, 0.58, 0.55))     # the paved front
-	b.box(c, ax, fz, W - 0.1, D, 0.0, top, col, 2, float(style))
-	b.box(c, ax, fz, W - 0.1, D, top, top + 1.0, col.darkened(0.1), 0)
-	b.box(c, ax, fz, W - 0.35, D - 0.25, top + 0.96, top + 0.98, Color(0.5, 0.5, 0.5), 0)
-	b.box(c - fz * (D + 0.9), ax, fz, W - 0.1, 0.9, 4.25, 4.45, col.darkened(0.3), 0)    # the canopy over the shop fronts
+const SIGN_COLS := [Color(0.72, 0.1, 0.1), Color(0.1, 0.3, 0.62), Color(0.1, 0.45, 0.25), Color(0.85, 0.55, 0.08), Color(0.2, 0.2, 0.24)]
+
+
+## The real shops' names (Overture places) on their buildings' fronts: a board each, side by side when a
+## row of shops is one footprint; over the shop fronts on a plaza, over the gate on a house.
+func _signs(b: Mesher, node: Node3D, list: Array) -> void:
+	var by := {}
+	for sg in list:
+		var i := int(sg[0])
+		if not by.has(i): by[i] = []
+		by[i].append(String(sg[1]))
+	for i in by:
+		var h: Array = data.blds[i]
+		var fr := _frame(h)
+		var c: Vector2 = fr[0]; var ax: Vector2 = fr[1]; var fz: Vector2 = fr[2]
+		var W: float = float(h[3]) * 0.5; var D: float = float(h[4]) * 0.5
+		var kind: int = h[7]
+		var names: Array = by[i]
+		var slot := W * 2.0 / names.size()
+		var y := 5.0 if kind == 1 else (2.4 if float(h[8]) < 1.0 else 2.6)
+		var front := -D - (0.02 if kind != 0 or float(h[8]) < 1.0 else float(h[8]) - 0.2)
+		for k in names.size():
+			var text: String = names[k]
+			var first: String = text.split("\n")[0]
+			var x := -W + slot * (k + 0.5)
+			var hw := minf(first.length() * (0.19 if text.begins_with("BHATTI") else 0.15) + 0.4, slot * 0.5 - 0.15)
+			if hw < 0.6: continue
+			var lines := text.count("\n") + 1
+			if kind == 1: y = 4.75 + 0.3 * lines + (0.25 if text.begins_with("BHATTI") else 0.0)     # clear of the canopy
+			var q: Vector2 = c + ax * x + fz * (front - 0.1)
+			var col: Color = SIGN_COLS[(i + k) % SIGN_COLS.size()]
+			if text.begins_with("BHATTI"): col = Color(0.8, 0.1, 0.08)
+			b.box(q, ax, fz, hw, 0.08, y - 0.15 - 0.3 * lines - (0.25 if text.begins_with("BHATTI") else 0.0), y + 0.45, col, 0)
+			var at: Vector2 = q - fz * 0.1
+			var big := text.begins_with("BHATTI")
+			var l := _text(node, text, Vector3(at.x, y + 0.15 - 0.15 * lines, at.y), -fz, 56 if big else 44, 0.011,
+				Color(1.0, 0.92, 0.3) if big else Color(1, 1, 1))
+			l.visibility_range_end = 160.0
 
 
 # ---------------------------------------------------------------- the landmarks
@@ -386,17 +454,14 @@ func _mark_walls(m: Dictionary) -> void:
 			var half: float = m.half; var pw: float = m.p
 			for sx in [-1.0, 1.0]: _lwall(c, ax, fz, sx * half, 0.0, pw, pw + 0.3)
 		"fuel":
-			for x in [-10.0, 4.0]:
-				for z in [-6.5, 0.5]: _lwall(c, ax, fz, x, z, 0.22, 0.22)        # the canopy's posts
-			for x in [-6.5, 0.5]: _lwall(c, ax, fz, x, -3.0, 0.6, 2.7)          # the pump islands
-			_lwall(c, ax, fz, 10.5, 7.0, 5.5, 4.5)                               # the tuck shop
-			_lwall(c, ax, fz, 0.0, 12.9, 17.0, 0.12)                             # the boundary wall, open in front
-			for sx in [-1.0, 1.0]: _lwall(c, ax, fz, sx * 16.9, 5.5, 0.12, 7.5)
-			_lwall(c, ax, fz, -15.3, -11.3, 0.3, 1.1)                            # the price board
-		"hotel":
-			_lwall(c, ax, fz, 0.0, 3.5, 10.5, 5.0)
-			_lwall(c, ax, fz, -9.5, -7.0, 0.5, 0.5)                              # the tandoor
-			_lwall(c, ax, fz, -9.5, -3.6, 0.6, 1.6)                              # the counter
+			for x in FUEL_POSTS_X:
+				for z in FUEL_POSTS_Z: _lwall(c, ax, fz, x, z, 0.25, 0.25)      # the canopy's posts
+			for z in FUEL_ISLANDS_Z: _lwall(c, ax, fz, 7.0, z, 0.6, 1.9)        # the pump islands
+			_lwall(c, ax, fz, -15.0, -1.0, 7.5, 16.0)                            # the shop
+			_lwall(c, ax, fz, -23.0, 22.5, 4.5, 4.5)                             # the mosque
+			_lwall(c, ax, fz, 0.0, 29.9, 27.5, 0.12)                             # the boundary wall, open to the road
+			for sx in [-1.0, 1.0]: _lwall(c, ax, fz, sx * 27.4, 10.0, 0.12, 20.0)
+			_lwall(c, ax, fz, 24.0, -27.0, 0.3, 1.1)                             # the price board
 
 
 func _mark(f: Mesher, b: Mesher, node: Node3D, m: Dictionary) -> void:
@@ -409,7 +474,6 @@ func _mark(f: Mesher, b: Mesher, node: Node3D, m: Dictionary) -> void:
 	match String(m.k):
 		"gate": _gate(b, node, m, c, ax, fz, P, V3)
 		"fuel": _fuel(f, b, node, m, c, ax, fz, P, V3)
-		"hotel": _hotel(f, b, node, m, c, ax, fz, P, V3)
 
 
 ## A society's gate over its boulevard: a pillar either side and the name across the top, readable from
@@ -457,78 +521,56 @@ func _gate(b: Mesher, node: Node3D, m: Dictionary, c: Vector2, ax: Vector2, fz: 
 			_text(node, "TOWN", Vector3(at.x, 8.15, at.y), face, 48, 0.013, Color(0.45, 0.45, 0.47))
 
 
-## The petrol pump on Ali Akbar Road: a canopy over two pump islands, the tuck shop at the back, the price
-## board by the road. Its forecourt is open, so you can drive in.
+## The petrol pump on the chowk's south-east corner, as it is from above: the compound open to Ali Akbar
+## Road, the long canopy over four pump islands, the shop with solar panels on the west side, the little
+## mosque in the back corner. Local x runs east along the road, z south away from it (55 x 60 m).
+const FUEL_POSTS_X := [2.0, 12.0]
+const FUEL_POSTS_Z := [-16.0, -4.0, 8.0, 20.0]
+const FUEL_ISLANDS_Z := [-14.0, -2.0, 10.0, 22.0]
+
+
 func _fuel(f: Mesher, b: Mesher, node: Node3D, m: Dictionary, c: Vector2, ax: Vector2, fz: Vector2, P: Callable, V3: Callable) -> void:
-	f.quad_flat(c, ax, fz, 17.0, 13.0, 0.012, Color(0.66, 0.65, 0.62))
+	f.quad_flat(c, ax, fz, 27.5, 30.0, 0.012, Color(0.64, 0.63, 0.6))
 	var red := Color(0.78, 0.1, 0.1)
-	var cc: Vector2 = P.call(-3.0, -3.0)
-	b.box(cc, ax, fz, 10.0, 6.0, 5.3, 5.5, WHITE, 0)
-	b.box(cc, ax, fz, 10.1, 6.1, 5.5, 6.1, red, 0)
-	for x in [-10.0, 4.0]:
-		for z in [-6.5, 0.5]: b.box(P.call(x, z), ax, fz, 0.22, 0.22, 0.0, 5.3, STEEL.lightened(0.2), 0)
-	for x in [-6.5, 0.5]:
-		b.box(P.call(x, -3.0), ax, fz, 0.6, 2.7, 0.0, 0.22, Color(0.85, 0.75, 0.2), 0)
-		for z in [-4.4, -1.6]:
-			b.box(P.call(x, z), ax, fz, 0.42, 0.3, 0.22, 1.95, WHITE, 0)
-			b.box(P.call(x, z), ax, fz, 0.44, 0.32, 1.95, 2.2, red, 0)
-	for sz in [-1.0, 1.0]:
-		var face: Vector2 = fz * sz
-		var at: Vector2 = cc + face * 6.12
-		_text(node, String(m.name), Vector3(at.x, 5.8, at.y), face, 72, 0.012, WHITE)
-	# the tuck shop and the wall round the back
-	b.box(P.call(10.5, 7.0), ax, fz, 5.5, 4.5, 0.0, 4.2, Color(0.92, 0.9, 0.86), 2, 3.0)
-	b.box(P.call(10.5, 7.0), ax, fz, 5.6, 4.6, 4.2, 4.7, red, 0)
-	var ts: Vector2 = P.call(10.5, 2.38)
-	_text(node, "TUCK SHOP", Vector3(ts.x, 4.45, ts.y), -fz, 40, 0.012, WHITE)
+	var cc: Vector2 = P.call(7.0, 3.5)
+	b.box(cc, ax, fz, 6.5, 23.5, 5.6, 5.8, WHITE, 0)
+	b.box(cc, ax, fz, 6.6, 23.6, 5.8, 6.4, red, 0)
+	for x in FUEL_POSTS_X:
+		for z in FUEL_POSTS_Z: b.box(P.call(x, z), ax, fz, 0.25, 0.25, 0.0, 5.6, STEEL.lightened(0.2), 0)
+	for z in FUEL_ISLANDS_Z:
+		b.box(P.call(7.0, z), ax, fz, 0.6, 1.9, 0.0, 0.22, Color(0.85, 0.75, 0.2), 0)
+		for dz in [-1.0, 1.0]:
+			b.box(P.call(7.0, z + dz), ax, fz, 0.42, 0.3, 0.22, 1.95, WHITE, 0)
+			b.box(P.call(7.0, z + dz), ax, fz, 0.44, 0.32, 1.95, 2.2, red, 0)
+	for sx in [-1.0, 1.0]:     # its name on both long sides, facing the forecourt
+		var face: Vector2 = ax * sx
+		var at: Vector2 = cc + face * 6.62
+		_text(node, String(m.name), Vector3(at.x, 6.1, at.y), face, 72, 0.012, WHITE)
+	# the shop (solar on its roof) and the mosque with its dome and minaret
+	b.box(P.call(-15.0, -1.0), ax, fz, 7.5, 16.0, 0.0, 4.5, Color(0.9, 0.88, 0.84), 2, 3.0)
+	b.box(P.call(-15.0, -1.0), ax, fz, 7.6, 16.1, 4.5, 5.0, red, 0)
+	b.box(P.call(-15.0, -1.0), ax, fz, 6.5, 14.0, 5.0, 5.25, Color(0.12, 0.16, 0.26), 0)       # the solar panels
+	var ts: Vector2 = P.call(-15.0, -17.1)
+	_text(node, "TUCK SHOP", Vector3(ts.x, 4.75, ts.y), -fz, 44, 0.012, WHITE)
+	var mq: Vector2 = P.call(-23.0, 22.5)
+	b.box(mq, ax, fz, 4.5, 4.5, 0.0, 4.5, WHITE, 0)
+	b.box(mq, ax, fz, 4.6, 4.6, 4.5, 4.8, Color(0.15, 0.45, 0.3), 0)
+	_ball(node, Vector3(mq.x, 5.6, mq.y), 2.4, _flat(Color(0.94, 0.94, 0.9), 0.4))
+	var mn: Vector2 = P.call(-18.8, 18.3)
+	b.box(mn, ax, fz, 0.45, 0.45, 0.0, 10.0, WHITE, 0)
+	_ball(node, Vector3(mn.x, 10.4, mn.y), 0.5, _flat(Color(0.15, 0.45, 0.3), 0.4))
+	# the wall round the sides and back
 	var wallc := Color(0.82, 0.8, 0.76)
-	b.box(P.call(0.0, 12.9), ax, fz, 17.0, 0.12, 0.0, 2.0, wallc, 0)
-	for sx in [-1.0, 1.0]: b.box(P.call(sx * 16.9, 5.5), ax, fz, 0.12, 7.5, 0.0, 2.0, wallc, 0)
-	# the price board, turned to face the traffic both ways
-	var pb: Vector2 = P.call(-15.3, -11.3)
+	b.box(P.call(0.0, 29.9), ax, fz, 27.5, 0.12, 0.0, 2.2, wallc, 0)
+	for sx in [-1.0, 1.0]: b.box(P.call(sx * 27.4, 10.0), ax, fz, 0.12, 20.0, 0.0, 2.2, wallc, 0)
+	# the price board by the road, turned to face the traffic both ways
+	var pb: Vector2 = P.call(24.0, -27.0)
 	b.box(pb, ax, fz, 0.25, 0.25, 0.0, 4.2, STEEL, 0)
 	b.box(pb, ax, fz, 0.18, 1.1, 4.2, 8.4, red, 0)
 	for sx in [-1.0, 1.0]:
 		var face: Vector2 = ax * sx
 		var at: Vector2 = pb + face * 0.2
 		_text(node, "PETROL\nHI-OCTANE\nDIESEL\n24 HRS", Vector3(at.x, 6.3, at.y), face, 44, 0.012, WHITE)
-
-
-## Bhatti Hotel: a roadside restaurant on Ali Akbar Road, the big red board over the front, tables and
-## a charpai out under the tarp, the tandoor and the counter at the side.
-func _hotel(f: Mesher, b: Mesher, node: Node3D, m: Dictionary, c: Vector2, ax: Vector2, fz: Vector2, P: Callable, V3: Callable) -> void:
-	f.quad_flat(c, ax, fz, 11.0, 8.5, 0.012, Color(0.56, 0.5, 0.44))
-	var wallc := Color(0.86, 0.78, 0.62)
-	b.box(P.call(0.0, 3.5), ax, fz, 10.5, 5.0, 0.0, 7.2, wallc, 2, 4.0)
-	b.box(P.call(0.0, 3.5), ax, fz, 10.5, 5.0, 7.2, 8.0, wallc.darkened(0.1), 0)
-	var red := Color(0.8, 0.1, 0.08)
-	b.box(P.call(0.0, -1.75), ax, fz, 9.0, 0.2, 4.5, 6.0, red, 0)
-	var at: Vector2 = P.call(0.0, -1.97)
-	_text(node, String(m.name), Vector3(at.x, 5.35, at.y), -fz, 110, 0.012, Color(1.0, 0.88, 0.2))
-	_text(node, "TIKKA · KARAHI · DAAL · CHAI", Vector3(at.x, 4.75, at.y), -fz, 36, 0.012, WHITE)
-	# the tarp over the seating, on poles
-	b.box(P.call(0.0, -4.9), ax, fz, 10.5, 3.3, 3.3, 3.4, Color(0.2, 0.36, 0.62), 0)
-	for x in [-10.2, 0.0, 10.2]: b.box(P.call(x, -8.0), ax, fz, 0.06, 0.06, 0.0, 3.3, STEEL, 0)
-	var chairs := [Color(0.75, 0.12, 0.1), Color(0.15, 0.5, 0.25), Color(0.9, 0.9, 0.88)]
-	var k := 0
-	for x in [-6.0, -1.5, 3.0]:
-		for z in [-6.6, -3.6]:
-			b.box(P.call(x, z), ax, fz, 0.6, 0.45, 0.72, 0.78, WHITE, 0)
-			b.box(P.call(x, z), ax, fz, 0.08, 0.08, 0.0, 0.72, STEEL, 0)
-			for sx in [-1.0, 1.0]:
-				var cp: Vector2 = P.call(x + sx * 0.95, z)
-				var col: Color = chairs[k % 3]
-				b.box(cp, ax, fz, 0.22, 0.22, 0.0, 0.45, col, 0)
-				b.box(P.call(x + sx * 1.15, z), ax, fz, 0.03, 0.22, 0.45, 0.9, col, 0)
-			k += 1
-	# a charpai, the tandoor, the counter with the karahi on it
-	b.box(P.call(7.8, -5.5), ax, fz, 0.55, 1.0, 0.38, 0.48, Color(0.78, 0.65, 0.42), 0)
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]: b.box(P.call(7.8 + sx * 0.5, -5.5 + sz * 0.95), ax, fz, 0.05, 0.05, 0.0, 0.38, Color(0.4, 0.26, 0.15), 0)
-	b.box(P.call(-9.5, -7.0), ax, fz, 0.5, 0.5, 0.0, 0.9, Color(0.62, 0.36, 0.22), 0)
-	b.box(P.call(-9.5, -7.0), ax, fz, 0.3, 0.3, 0.9, 0.92, Color(0.1, 0.08, 0.07), 0)
-	b.box(P.call(-9.5, -3.6), ax, fz, 0.6, 1.6, 0.0, 0.95, STEEL.lightened(0.15), 0)
-	b.box(P.call(-9.5, -3.2), ax, fz, 0.4, 0.4, 0.95, 1.15, Color(0.15, 0.15, 0.16), 0)
 
 
 ## A roundabout's island (kerb, grass, an obelisk on the big ones), or the chowk's monument (style 1).

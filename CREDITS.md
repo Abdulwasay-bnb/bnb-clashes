@@ -11,6 +11,8 @@
 - Office furniture models from **Poly Haven** (polyhaven.com), CC0: potted_plant_04, painted_wooden_chair_01, modern_arm_chair_01, mid_century_lounge_chair, sofa_02, round_wooden_table_01, modern_coffee_table_01, metal_office_desk, wooden_display_shelves_01. `assets/polyhaven/`
 - Floor and wall textures from **Poly Haven** (polyhaven.com), CC0: laminate_floor_02, floor_tiles_06, concrete_tiles_02, dirty_carpet, grey_plaster. `assets/textures/`
 - Roads round the office (DHA Rahbar, Lahore) from **OpenStreetMap**: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright). Source extract `tools/data/dha_rahbar.osm.gz`; `tools/office_city.py` builds `assets/office/city.json` from it (the houses and plazas along the roads are made up).
+- Building footprints and place names round the office from **Overture Maps Foundation** (release 2026-11-18.0): buildings include Google Open Buildings (CC BY 4.0), Microsoft Global ML Building Footprints (ODbL) and OpenStreetMap (ODbL); places are CDLA Permissive 2.0. Extracts in `tools/data/overture_*.json*`.
+- Ground types and tree positions near the office (`tools/data/ground_near.png`, `ground_trees.json`) are classified by `tools/office_ground.py` from **Esri World Imagery** (sources: Esri, Maxar, Earthstar Geographics and the GIS user community). Only the derived classes are stored; no imagery is in the repo or the game.
 - Sound effects and announcer from Kenney's **Impact Sounds**, **Interface Sounds**, **RPG Audio**, **Sci-fi Sounds** and **Voiceover Pack: Fighter** (www.kenney.nl), CC0. `assets/audio/`
 - Fighter voices (`assets/audio/voices/`, cut and normalized from the originals):
   - "Male Grunt/Yelling sounds" by **HaelDB** (OpenGameArt), CC0.
