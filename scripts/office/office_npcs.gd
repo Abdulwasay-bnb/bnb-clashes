@@ -47,7 +47,17 @@ func _make(n: Dictionary) -> void:
 			if n.has("bottoms"): cs.tint["Bottoms"] = n.bottoms
 	var rig: Node3D = Main.make_rig(C, 0)
 	main.world.add_child(rig)
+	if n.has("shape"): rig.scale = n.shape
+	if not (n.get("voice", []) as Array).is_empty():
+		var sp := AudioStreamPlayer3D.new(); sp.unit_size = 5.0; sp.max_distance = 35.0; sp.volume_db = -2.0
+		rig.add_child(sp); n.voice_player = sp
+	if n.has("music") and ResourceLoader.exists(String(n.music)):     # a song file of your own (see MUSIC)
+		var mp := AudioStreamPlayer3D.new(); mp.stream = load(String(n.music)); mp.unit_size = 7.0; mp.max_distance = 45.0
+		if mp.stream is AudioStreamOggVorbis: (mp.stream as AudioStreamOggVorbis).loop = true
+		elif mp.stream is AudioStreamMP3: (mp.stream as AudioStreamMP3).loop = true
+		rig.add_child(mp); mp.play(); n.music_player = mp
 	if rig is VrmRig:
+		if n.get("bald", false): _bald(rig)
 		if n.get("white_hair", false): _whiten(rig)
 		if n.has("beard"): _big_beard(rig, n.beard)
 		if n.has("vest"): _vest(rig, n.vest)
@@ -67,23 +77,25 @@ func _make(n: Dictionary) -> void:
 
 # ---------------------------------------------------------------- the guest stars
 func _stars() -> void:
-	# Chippa Sahab: kung fu practice on the grass by the sports ground, in a white shalwar kameez and a black waistcoat
-	_add("Chippa Sahab", {model = "male", skin = "#b07c5a", hair_style = "hair_short", hair = "#3a3532", face = "mustache", outfit = "pakistani",
-		colour = "#f3f1ea", build = "heavy"}, _free(Vector2(ox - 65.0, -95.0)), Vector2(1, 0),
+	# Chippa Sahab: kung fu practice on the grass by the sports ground, in his green suit, white hair and a full white beard
+	_add("Chippa Sahab", {model = "male", skin = "#b07c5a", hair_style = "hair_short", hair = "#ffffff", face = "mustache", outfit = "pakistani",
+		colour = "#2f6e3e", build = "heavy"}, _free(Vector2(ox - 65.0, -95.0)), Vector2(1, 0),
 		[["intro_warmup", 0], ["idle_martial", 2.5], ["atk_palm_combo", 0], ["atk_round_high", 0], ["idle_martial", 1.5], ["atk_side_kick", 0],
 			["f_flip_kick", 0], ["atk_crescent", 0], ["idle_martial", 2.0], ["in_bow_informal", 0]],
-		{beard = Color(0.16, 0.14, 0.13), vest = Color(0.07, 0.07, 0.08), say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"]})
+		{beard = Color(0.97, 0.97, 0.95), white_hair = true, say = ["HAAA-YAA!", "Hoo! Haa!", "Kung fu time!"],
+			voice = _voices("attack", 8) + _voices("power", 3)})
 	# Chahat Fateh Ali Khan: singing on the rooftop, on a little stage between the BBQ terrace and the smoking area
 	_stage(Vector2(245.0, -12.0))
-	_add("Chahat Fateh Ali Khan", {model = "male", skin = "#c08a66", hair_style = "hair_short", hair = "#a29d97", face = "mustache",
+	# (short and round: bald on top, long silky hair falling at the back)
+	_add("Chahat Fateh Ali Khan", {model = "male", skin = "#c08a66", hair_style = "hair_silky", hair = "#1c1715", face = "mustache",
 		outfit = "pakistani", colour = "#d6a21e", build = "heavy"}, Vector2(245.0, -12.6), Vector2(0, 1),
 		[["in_drinking", 0], ["idle_cheerful", 2.0], ["in_drinking", 0], ["in_point", 0], ["in_drinking", 0], ["in_dance", 0]],
-		{y = 0.18, hold = "mic", acc = [["scarf", Color(0.1, 0.55, 0.25)]], say = ["Bado Badi ♪", "Bado Badi... ♪♪", "Aaaa-aa-aaa ♪", "Tu jo mila ♪"]})
+		{y = 0.18, hold = "mic", shape = Vector3(1.12, 0.8, 1.12), bald = true, music = MUSIC, acc = [["scarf", Color(0.1, 0.55, 0.25)]], say = ["Bado Badi ♪", "Bado Badi... ♪♪", "Aaaa-aa-aaa ♪", "Tu jo mila ♪"]})
 	# Sparrow: in the parking by the office, saying ouch
 	_add("Sparrow", {model = "male", skin = "#c99673", hair_style = "hair_short", hair = "#1d1714", face = "none", outfit = "casual",
 		colour = "#e2457e", build = "average"}, _free(Vector2(ox - 14.0, 5.5)), Vector2(0, 1),
 		[["hit_body", 0], ["idle_shy", 1.2], ["hit_head_side", 0], ["hit_body_b", 0], ["idle_goofy", 2.0], ["stun_daze", 0]],
-		{acc = [["chain", Color(1.0, 0.8, 0.3)]], say = ["Ouch!", "Ouch! Ouch!", "OUCH!", "Ouch ouch ouch!"]})
+		{acc = [["chain", Color(1.0, 0.8, 0.3)]], voice = _voices("hurt", 8), say = ["Ouch!", "Ouch! Ouch!", "OUCH!", "Ouch ouch ouch!"]})
 
 
 ## Chahat's stage: a carpet, two speakers and a banner.
@@ -316,7 +328,7 @@ func tick(dt: float, me: Vector2, level: int) -> void:
 		rig.rotation.y = lerp_angle(rig.rotation.y, atan2(dir.x, dir.y), clampf(dt * 8.0, 0.0, 1.0))
 		main._animate(rig, n.C, clip, float(n.st) if not moving else float(n.t))
 		if rig is VrmRig: main._hold(rig, String(n.hold))
-		var head := 2.35 * float(n.C.get("scale", 1.0))
+		var head := 2.35 * float(n.C.get("scale", 1.0)) * (float((n.shape as Vector3).y) if n.has("shape") else 1.0)
 		if n.tag != null:
 			var tag: Label3D = n.tag
 			tag.position = rig.position + Vector3(0, head, 0); tag.no_depth_test = not main.fpp
@@ -370,11 +382,74 @@ func _speak(n: Dictionary, dt: float, at: Vector3) -> void:
 			b.text = String(says[randi() % says.size()])
 			b.visible = true
 			n.say_t = randf_range(1.6, 2.6)
+			if n.has("voice_player"):
+				var sp: AudioStreamPlayer3D = n.voice_player
+				var vs: Array = n.voice
+				sp.stream = load(String(vs[randi() % vs.size()])); sp.play()
 	b.position = at
 	b.scale = Vector3.ONE * (0.4 if main.fpp else 1.0)
 
 
 # ---------------------------------------------------------------- bits
+## Chahat's song: put an audio file you have the rights to here (ogg or mp3) and rebuild; it plays in a
+## loop from the rooftop stage. Without it the stage is quiet.
+const MUSIC := "res://assets/audio/office/bado_badi.ogg"
+
+
+static func _voices(kind: String, count: int) -> Array:
+	var out := []
+	for i in count:
+		var f := "res://assets/audio/voices/male/%s_%d.ogg" % [kind, i]
+		if ResourceLoader.exists(f): out.append(f)
+	return out
+
+
+## Bald on top, the hair kept round the back and sides: the haircut's own material (strands, colour) with
+## the crown and the front cut away.
+func _bald(rig: VrmRig) -> void:
+	for mi in rig.find_children("Hair_*", "MeshInstance3D", true, false):
+		var h := mi as MeshInstance3D
+		if not h.visible or h.is_queued_for_deletion(): continue
+		var box := h.mesh.get_aabb()
+		for si in h.get_surface_override_material_count():
+			var src = h.get_surface_override_material(si)
+			if not src is ShaderMaterial: continue
+			var m := ShaderMaterial.new(); m.shader = BALD_SHADER
+			m.set_shader_parameter("tex", src.get_shader_parameter("tex"))
+			m.set_shader_parameter("albedo", src.get_shader_parameter("albedo"))
+			m.set_shader_parameter("brightness", src.get_shader_parameter("brightness"))
+			m.set_shader_parameter("top", box.end.y)
+			m.set_shader_parameter("mid_z", box.get_center().z)
+			h.set_surface_override_material(si, m)
+
+
+static var BALD_SHADER := _bald_shader()
+static func _bald_shader() -> Shader:
+	var sh := Shader.new()
+	sh.code = """
+shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D tex : source_color;
+uniform vec4 albedo : source_color = vec4(1.0);
+uniform float brightness = 1.0;
+uniform float top = 1.8;
+uniform float mid_z = 0.0;
+varying vec3 p;
+void vertex() { p = VERTEX; }
+void fragment() {
+	// the crown and everything in front of the ears above the brow is gone: a bald top, the fringe off
+	if (p.y > top - 0.085 || (p.z > mid_z - 0.015 && p.y > top - 0.2)) discard;
+	vec4 c = texture(tex, UV);
+	float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+	ALBEDO = vec3(lum) * albedo.rgb * brightness;
+	ALPHA = c.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.4;
+	ROUGHNESS = 0.45;
+}
+"""
+	return sh
+
+
 ## A full beard (the realistic bodies' own is short): soft lumps round the jaw and chin, on the head bone.
 func _big_beard(rig: VrmRig, col: Color) -> void:
 	if not rig.bones.has("head"): return
