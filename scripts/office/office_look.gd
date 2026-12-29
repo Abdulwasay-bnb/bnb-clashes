@@ -57,6 +57,8 @@ static func light(world: Node3D, background: Color) -> Array:
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
 	env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = Color(0.78, 0.82, 0.88)     # used on the ground level (the city): the haze takes the sky's colour
 	env.fog_depth_begin = 160.0; env.fog_depth_end = 560.0; env.fog_density = 1.0; env.fog_sky_affect = 0.0
+	env.fog_aerial_perspective = 0.6           # far things take the sky's colour behind them
+	env.fog_sun_scatter = 0.25                 # and the haze glows warmer toward the sun
 	env.adjustment_enabled = true; env.adjustment_contrast = 1.08; env.adjustment_saturation = 1.05
 	we.environment = env
 	world.add_child(we)
@@ -66,10 +68,10 @@ static func light(world: Node3D, background: Color) -> Array:
 	sun.rotation = Vector3(deg_to_rad(-48), deg_to_rad(SUN_YAW), 0)
 	sun.light_color = Color(1.0, 0.9, 0.78); sun.light_energy = 1.35
 	sun.shadow_enabled = true; sun.shadow_blur = 1.2; sun.shadow_opacity = 0.9
-	sun.shadow_bias = 0.1; sun.shadow_normal_bias = 1.5
+	sun.shadow_bias = 0.08; sun.shadow_normal_bias = 3.0
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_split_1 = 0.25
-	sun.directional_shadow_max_distance = 60
+	sun.directional_shadow_max_distance = 45
 	sun.directional_shadow_fade_start = 0.85
 	world.add_child(sun)
 	return [we, sun]
@@ -200,11 +202,12 @@ static func _mats() -> void:
 	_edge_mat = _shader_mat(EDGE)
 
 
-static func _quad(parent: Node3D, size: Vector2, pos: Vector3, yaw: float, m: Material) -> void:
+static func _quad(parent: Node3D, size: Vector2, pos: Vector3, yaw: float, m: Material, down := false) -> void:
 	var mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new(); pm.size = size
 	mi.mesh = pm; mi.material_override = m
 	mi.position = pos; mi.rotation.y = yaw
+	if down: mi.rotation.z = PI; mi.rotation.y = -yaw
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
 
@@ -223,6 +226,58 @@ static func wall_shadows(parent: Node3D, walls: Array, y := 0.03) -> void:
 		else:                         # runs east-west: shadows to the north and south
 			_quad(parent, Vector2(W, r.size.x), Vector3(c.x, y, r.position.y - W / 2.0), PI / 2.0, _edge_mat)
 			_quad(parent, Vector2(W, r.size.x), Vector3(c.x, y, r.end.y + W / 2.0), -PI / 2.0, _edge_mat)
+
+
+## The same soft shadow along the top of every wall, on the ceiling (first person): light doesn't
+## reach into the corner where wall meets ceiling (what SSAO would find; the web renderer has none).
+static func ceiling_shadows(parent: Node3D, walls: Array, y: float) -> void:
+	_mats()
+	const W := 0.7
+	for w in walls:
+		var r: Rect2 = w
+		var c := r.get_center()
+		if r.size.x < r.size.y:
+			_quad(parent, Vector2(W, r.size.y), Vector3(r.position.x - W / 2.0, y, c.y), PI, _edge_mat, true)
+			_quad(parent, Vector2(W, r.size.y), Vector3(r.end.x + W / 2.0, y, c.y), 0.0, _edge_mat, true)
+		else:
+			_quad(parent, Vector2(W, r.size.x), Vector3(c.x, y, r.position.y - W / 2.0), PI / 2.0, _edge_mat, true)
+			_quad(parent, Vector2(W, r.size.x), Vector3(c.x, y, r.end.y + W / 2.0), -PI / 2.0, _edge_mat, true)
+
+
+## Hard floors polished: tiles and laminate catch the sky and the lights (carpet and concrete stay dull).
+## (Reflection probes would show the room in them, but the web renderer ignores them.)
+static func polish_floors(cache: Dictionary) -> void:
+	for k in cache:
+		var m: StandardMaterial3D = cache[k]
+		if String(k).begins_with("floor_tiles"): m.roughness = 0.32
+		elif String(k).begins_with("laminate"): m.roughness = 0.5
+
+
+## Dust in the air (first person): a few dozen motes drifting slowly round you, catching the light.
+static func dust(cam: Camera3D) -> void:
+	var p := CPUParticles3D.new()
+	p.amount = 60; p.lifetime = 9.0; p.preprocess = 9.0
+	p.local_coords = false              # left where they are as you walk through them
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX; p.emission_box_extents = Vector3(3.0, 1.2, 3.0)
+	p.position = Vector3(0, -0.3, -2.5)
+	p.direction = Vector3(0, 1, 0); p.spread = 180.0
+	p.initial_velocity_min = 0.01; p.initial_velocity_max = 0.04
+	p.gravity = Vector3(0, -0.004, 0)
+	p.scale_amount_min = 0.6; p.scale_amount_max = 1.4
+	var q := QuadMesh.new(); q.size = Vector2(0.008, 0.008)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = Color(1.0, 0.97, 0.9, 0.35)
+	q.material = m
+	p.mesh = q
+	p.color_ramp = Gradient.new()
+	p.color_ramp.set_color(0, Color(1, 1, 1, 0)); p.color_ramp.set_color(1, Color(1, 1, 1, 0))
+	p.color_ramp.add_point(0.2, Color(1, 1, 1, 1)); p.color_ramp.add_point(0.8, Color(1, 1, 1, 1))
+	p.name = "Dust"
+	p.visible = false                   # first person only (office_main shows it)
+	cam.add_child(p)
 
 
 ## A soft shadow under everything standing on the floor: each direct child of `root` (a piece of

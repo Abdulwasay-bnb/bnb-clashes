@@ -270,6 +270,7 @@ func _ready() -> void:
 	_post({t = "boot", p = 0.95})
 	cam = Camera3D.new(); cam.fov = 50; cam.near = 0.25; cam.far = 160;   # a sane near plane keeps the thin floor layers from flickering
 	world.add_child(cam); cam.current = true
+	OfficeLook.dust(cam)
 	_build_picker()
 	floors.show_level(level)
 	if OS.has_feature("mobile") or OS.has_feature("web_android") or OS.has_feature("web_ios"):
@@ -505,6 +506,8 @@ func _build_world() -> void:
 	for mr in MEETING: _build_meeting_screen(mr)
 	floors.build()
 	OfficeLook.wall_shadows(world, drawn_walls)
+	OfficeLook.ceiling_shadows(fpp_shell, drawn_walls, FPP_CEIL - 0.004)
+	OfficeLook.polish_floors(mg._tex_cache)
 	OfficeLook.skirting(world, drawn_walls)
 	OfficeLook.furniture_shadows(world, [fpp_shell])
 	# the hearing circle round you: people inside it hear you
@@ -1320,6 +1323,7 @@ func _click_screen(pos: Vector2, held: bool) -> void:
 func _set_view(on: bool) -> void:
 	if on == fpp: return
 	fpp = on
+	if cam.has_node("Dust"): cam.get_node("Dust").visible = fpp
 	if fpp:
 		look_yaw = atan2(-my_dir.x, -my_dir.y) if my_dir != Vector2.ZERO else 0.0
 		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.05
