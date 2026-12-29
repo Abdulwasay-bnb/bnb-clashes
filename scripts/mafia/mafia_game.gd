@@ -196,6 +196,7 @@ var _tex_cache := {}
 var _model_cache := {}
 ## Kenney model name -> Poly Haven model (assets/polyhaven/<name>/<name>.gltf) drawn instead. Empty in Mafia.
 var swap := {}
+var screens_on := false     # the office: monitors and laptops show a lit screen
 var swap_yaw := {}     # degrees to turn a swapped-in model so its front matches the original's
 
 
@@ -237,6 +238,7 @@ func _decor(d: Dictionary) -> void:
 	var model: Node3D = ps.instantiate()
 	holder.add_child(model)
 	if real == "": _tone(model)
+	if screens_on and d.m in ["computerScreen", "laptop"]: _screen_on(model)
 	# measure the model, then stretch it to the footprint and sit it on the floor, centred
 	var box := AABB()
 	var first := true
@@ -254,6 +256,21 @@ func _decor(d: Dictionary) -> void:
 	model.position = -Vector3(box.get_center().x * k.x, box.position.y * k.y, box.get_center().z * k.z)
 	if swap_yaw.has(d.m):    # a real model built facing the other way round
 		model.transform = Transform3D(Basis(Vector3.UP, deg_to_rad(float(swap_yaw[d.m]))), Vector3.ZERO) * model.transform
+
+
+## A monitor or laptop switched on: its screen face (Kenney's "metal" surface) glows like a code editor.
+var _screen_m: StandardMaterial3D
+func _screen_on(model: Node) -> void:
+	if _screen_m == null:
+		_screen_m = StandardMaterial3D.new()
+		_screen_m.albedo_color = Color(0.05, 0.07, 0.1); _screen_m.roughness = 0.15
+		_screen_m.emission_enabled = true; _screen_m.emission = Color(0.42, 0.58, 0.85); _screen_m.emission_energy_multiplier = 0.9
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		var mesh: Mesh = (mi as MeshInstance3D).mesh
+		if mesh == null: continue
+		for i in mesh.get_surface_count():
+			var src := mesh.surface_get_material(i)
+			if src != null and src.resource_name == "metal": (mi as MeshInstance3D).set_surface_override_material(i, _screen_m)
 
 
 ## Kenney's colours are pale pastels: darken and saturate them a touch so they read under office lights.

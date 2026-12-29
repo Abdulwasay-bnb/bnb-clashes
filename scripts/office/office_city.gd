@@ -45,6 +45,7 @@ var root: Node3D
 var flat_m: StandardMaterial3D
 var water_m: StandardMaterial3D
 var bld_m: ShaderMaterial
+var tree_m: ShaderMaterial
 var trunk_mesh: Mesh
 var crown_mesh: Mesh
 var lamp_mesh: Mesh
@@ -110,8 +111,9 @@ func _materials() -> void:
 	var trunk := CylinderMesh.new(); trunk.top_radius = 0.14; trunk.bottom_radius = 0.22; trunk.height = 2.6; trunk.radial_segments = 6; trunk.rings = 1
 	trunk.material = _flat(Color(0.36, 0.26, 0.18), 0.9)
 	trunk_mesh = trunk
-	var crown := SphereMesh.new(); crown.radius = 2.0; crown.height = 3.2; crown.radial_segments = 8; crown.rings = 5
-	crown.material = bld_m       # the building shader (plain, coloured per tree): cut away too when it would hide you
+	var crown := SphereMesh.new(); crown.radius = 2.0; crown.height = 3.2; crown.radial_segments = 12; crown.rings = 7
+	tree_m = ShaderMaterial.new(); tree_m.shader = load("res://scripts/office/office_tree.gdshader")
+	crown.material = tree_m      # swaying, leafy; cut away like the buildings when it would hide you
 	crown_mesh = crown
 	# a lamp post: the pole, the arm reaching over the road (local -z), the lamp
 	var lm := Mesher.new()
@@ -216,6 +218,8 @@ func tick(cam: Camera3D, focus: Vector3, cut: bool) -> void:
 	if not here: return
 	bld_m.set_shader_parameter("focus", focus)
 	bld_m.set_shader_parameter("cut", 1.0 if cut else 0.0)
+	tree_m.set_shader_parameter("focus", focus)
+	tree_m.set_shader_parameter("cut", 1.0 if cut else 0.0)
 	var c := Vector2(cam.global_position.x - ox, cam.global_position.z)
 	var want := []
 	var n := int(ceil(BUILD_R / CHUNK))

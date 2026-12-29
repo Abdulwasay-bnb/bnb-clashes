@@ -100,9 +100,13 @@ func setup_env(top: Color, horizon: Color, ground: Color, amb: Color, amb_e: flo
 	sky.sky_material = sm
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	# the fill light: the stage's own colour, tinted by its sky (shade facing the sky goes bluer, as outdoors)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_sky_contribution = 0.35
 	env.ambient_light_color = amb
 	env.ambient_light_energy = amb_e
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	ambient_energy = amb_e
 	env.fog_enabled = fog_d > 0.0
 	env.fog_light_color = fog_c
@@ -111,7 +115,11 @@ func setup_env(top: Color, horizon: Color, ground: Color, amb: Color, amb_e: flo
 	env.glow_intensity = glow_i
 	env.glow_bloom = 0.0
 	env.glow_hdr_threshold = 1.4
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# AgX: bright lights roll off to white the way a camera sees them instead of going flat and oversaturated
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX
+	env.tonemap_exposure = 1.15
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.adjustment_enabled = true; env.adjustment_contrast = 1.06; env.adjustment_saturation = 1.1
 	we.environment = env
 	add_child(we)
 	env_node = we
@@ -121,6 +129,8 @@ func setup_sun(c: Color, energy: float, pitch: float, yaw: float, rims: Array) -
 	sun = DirectionalLight3D.new()
 	sun.light_color = c; sun.light_energy = energy; sun_energy = energy
 	sun.shadow_enabled = true
+	sun.shadow_blur = 1.4                   # soft edges, like a real light that isn't a point
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 25
 	sun.rotation = Vector3(deg_to_rad(pitch), deg_to_rad(yaw), 0)
 	add_child(sun)

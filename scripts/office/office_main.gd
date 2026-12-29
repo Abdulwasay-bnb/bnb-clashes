@@ -36,8 +36,11 @@ extends Node
 const CLIPS := ["idle_relaxed", "m_walk", "m_run", "in_wave", "m_sit", "m_sit_talk", "m_type", "in_phone",
 	"in_drinking", "in_clap", "in_dance", "in_laughing", "win_cheer", "in_thinking", "in_stretch", "in_tablet", "in_point",
 	"win_jump", "intro_hard_landing", "fall_fly", "fall_forward", "getup"]
-const WALK := 3.6
-const RUN := 6.4
+const WALK := 2.6                       # m/s: a brisk walk (was 3.6, faster than the legs could carry anyone)
+const RUN := 5.2
+## How much faster than recorded the walk and run clips play so the feet keep pace with the ground:
+## the Mixamo walk covers about 1.65 m/s and the run about 3.5 m/s (measured from the planted foot).
+const STRIDE_RATE := {"m_walk": WALK / 1.65, "m_run": RUN / 3.5}
 const RADIUS := 0.35
 const HEAR := 4.5                      # the hub connects voice inside this distance (drawn round you)
 const REACH := 1.5                     # how close you must be to sit / use something
@@ -45,6 +48,11 @@ const STATUS_COL := {"working": Color(0.3, 0.85, 0.5), "break": Color(1.0, 0.75,
 	"call": Color(1.0, 0.4, 0.45), "away": Color(0.6, 0.6, 0.65), "off": Color(0.6, 0.6, 0.65)}
 ## Default room names; the hub sends the real ones.
 const ROOM_NAMES := OfficeFloors.ROOM_NAMES
+## The colour of each room's ceiling light: warm (about 3000 K) where people relax or meet, cooler
+## daylight white where they work at screens.
+const ROOM_LIGHT := {"lounge": Color(1.0, 0.82, 0.62), "ceo": Color(1.0, 0.84, 0.66), "cafe": Color(1.0, 0.84, 0.64),
+	"pantry": Color(1.0, 0.86, 0.68), "board": Color(1.0, 0.88, 0.74), "conf": Color(1.0, 0.88, 0.74), "hr": Color(1.0, 0.9, 0.78),
+	"dev": Color(0.92, 0.96, 1.0), "print": Color(0.94, 0.97, 1.0), "server": Color(0.9, 0.95, 1.0), "storage": Color(1.0, 0.9, 0.8)}
 ## Rooms where only the people inside hear each other.
 const PRIVATE_ROOMS := ["board", "conf", "ceo", "pray3", "pray4", "wash3", "wash4"]
 ## Meeting rooms (one on each floor): a screen to share on, a whiteboard. Room -> the table's centre.
@@ -247,6 +255,7 @@ func _ready() -> void:
 	world = Node3D.new(); add_child(world)
 	mg = MafiaGame.new(); mg.world = world; mg.font = font; mg.small = small
 	mg.swap = OfficeLook.FURNITURE; mg.swap_yaw = OfficeLook.FURNITURE_YAW
+	mg.screens_on = true
 	VrmRig.realistic = not OS.get_cmdline_user_args().has("--toon")     # people lit like real people here, not as anime fighters (--toon: the old look, to compare)
 	party = OfficeParty.new(); party.world = world; party.mg = mg; party.font = font
 	desks = OfficeDesks.new(); desks.world = world; desks.mg = mg; desks.small = small; desks.party = party
@@ -443,7 +452,7 @@ func _build_world() -> void:
 		world.add_child(sign)
 		room_signs[rm.id] = sign
 		if not rm.get("open", false) and not rm.get("wash", false) and not String(rm.id).begins_with("lobby") and not String(rm.id).begins_with("pray"):
-			floors.light(V(c, 3.2), 13.0, 0.8)
+			floors.light(V(c, 3.2), 13.0, 0.8, ROOM_LIGHT.get(rm.id, Color(1.0, 0.95, 0.88)))
 	var wall_m := OfficeLook.wall_material()
 	var drawn_walls: Array = []      # for the contact shadows along their foot
 	fpp_shell = Node3D.new(); fpp_shell.visible = fpp; world.add_child(fpp_shell)
@@ -1786,6 +1795,7 @@ func _process(dt: float) -> void:
 ## emotes), not your head, name tag or ring. In a car it sits over the bonnet: the cars have no inside.
 var _fpp_act := ""
 var _eye_y := 0.0
+var _bob := 0.0      # first person: how much the head bobs (eases in and out as you start and stop)
 func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
 	var driving := my_act.begins_with("drive:") or OfficeRides.is_heli(my_act)
 	var seated := my_act.begins_with("sit:") or my_act.begins_with("st:")
@@ -1815,7 +1825,13 @@ func _fpp_camera(dt: float, C: Dictionary, up: float) -> void:
 		# are ahead of the neck: you see your chest, legs and feet, not the top of your collar
 		var down := clampf(-look_pitch / 1.1, 0.0, 1.0)
 		cam.position = Vector3(eye.x, _eye_y - down * 0.06, eye.z) + look * (0.03 + down * 0.24)
-	cam.rotation = Vector3(look_pitch, look_yaw, 0)
+		# a gentle bob in step with the feet (two steps per walk cycle) and the slightest sway side to side
+		var clip := "m_run" if Input.is_physical_key_pressed(KEY_SHIFT) else "m_walk"
+		var ph := _anim_t * float(STRIDE_RATE[clip]) / Fighter._len(clip) * TAU
+		_bob = lerpf(_bob, 1.0 if my_moving and not seated else 0.0, clampf(dt * 6.0, 0.0, 1.0))
+		cam.position.y += sin(ph * 2.0) * (0.035 if clip == "m_run" else 0.022) * _bob
+		cam.rotation = Vector3(look_pitch, look_yaw, sin(ph) * 0.006 * _bob)
+	if driving and OfficeRides.is_car(OfficeRides.vehicle_of(my_act)): cam.rotation = Vector3(look_pitch, look_yaw, 0)
 	my_tag.visible = false; my_ring.visible = false
 
 
@@ -1847,7 +1863,7 @@ func _hold(rig: VrmRig, kind: String) -> void:
 
 func _animate(rig, C: Dictionary, clip: String, t: float) -> void:
 	if not ClipLib.has(clip): clip = "idle_relaxed"
-	rig.set_clip(clip, fmod(t, Fighter._len(clip)), true, false)
+	rig.set_clip(clip, fmod(t * float(STRIDE_RATE.get(clip, 1.0)), Fighter._len(clip)), true, false)
 	rig.apply_pose(C.pose.guard, true)
 
 
