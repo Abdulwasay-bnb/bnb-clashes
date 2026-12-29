@@ -169,6 +169,7 @@ var my_desk := ""                       # the desk you're sitting at ("" if none
 var screens := {}                       # meeting room -> {logo: Sprite3D, label: Label3D}: who is sharing there
 var minimap: OfficeMinimap             # the map of your level, bottom right
 var doors: OfficeDoors                 # real doors on the rooms (Jolt physics)
+var baked_top: Node3D                  # the floors' baked light seen from above (office_bake.gd)
 var floors: OfficeFloors                # the levels: lifts, stairs, rooftop, parking
 var rides: OfficeRides                  # driving the parked cars and bikes, the rooftop parachute jump
 var level := 4                          # the level you're on
@@ -269,6 +270,9 @@ func _ready() -> void:
 	desks.map_seats(seats, decor)
 	for id in ROOM_NAMES: rooms[id] = {name = ROOM_NAMES[id], kind = "room"}
 	_build_world()
+	if OS.get_cmdline_user_args().has("--bake-light"):     # desktop, once: bake the floors' light and quit
+		await OfficeBake.new().bake(self)
+		get_tree().quit(); return
 	_post({t = "boot", p = 0.95})
 	cam = Camera3D.new(); cam.fov = 50; cam.near = 0.25; cam.far = 160;   # a sane near plane keeps the thin floor layers from flickering
 	world.add_child(cam); cam.current = true
@@ -512,11 +516,14 @@ func _build_world() -> void:
 	doors.set_view(fpp)
 	for rid in doors.rooms_with_doors:      # the name is on the doors now, not floating over the wall
 		if room_signs.has(rid): (room_signs[rid] as Node3D).visible = false
-	OfficeLook.wall_shadows(world, drawn_walls)
+	# baked light on the floors (office_bake.gd); the quick fake shadows if it hasn't been baked
+	baked_top = Node3D.new(); baked_top.name = "BakedTop"; baked_top.visible = not fpp; world.add_child(baked_top)
+	if OS.get_cmdline_user_args().has("--bake-light") or not OfficeBake.apply(baked_top, fpp_shell):
+		OfficeLook.wall_shadows(world, drawn_walls)
+		OfficeLook.furniture_shadows(world, [fpp_shell, baked_top])
 	OfficeLook.ceiling_shadows(fpp_shell, drawn_walls, FPP_CEIL - 0.004)
 	OfficeLook.polish_floors(mg._tex_cache)
 	OfficeLook.skirting(world, drawn_walls)
-	OfficeLook.furniture_shadows(world, [fpp_shell])
 	# the hearing circle round you: people inside it hear you
 	my_ring = MeshInstance3D.new()
 	var tor := TorusMesh.new(); tor.inner_radius = HEAR - 0.06; tor.outer_radius = HEAR; tor.rings = 64; tor.ring_segments = 4
@@ -1334,6 +1341,7 @@ func _set_view(on: bool) -> void:
 	fpp = on
 	if cam.has_node("Dust"): cam.get_node("Dust").visible = fpp
 	if doors != null: doors.set_view(fpp)
+	if baked_top != null: baked_top.visible = not fpp
 	if fpp:
 		look_yaw = atan2(-my_dir.x, -my_dir.y) if my_dir != Vector2.ZERO else 0.0
 		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.05
