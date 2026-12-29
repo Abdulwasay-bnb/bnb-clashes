@@ -470,11 +470,12 @@ func _build_world() -> void:
 		var up := mg._box(Vector3(w.size.x, FPP_CEIL - 1.42, w.size.y), wall_m, V(c, (FPP_CEIL + 1.42) / 2.0), fpp_shell)
 		up.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# first person only: a ceiling over the two office floors
-	var ceil_m := mg._mat(Color(0.93, 0.92, 0.95), 0.9)
+	var ceil_m := OfficeLook.ceiling_material()
 	for l in OfficeFloors.LEVELS:
 		if l in OfficeFloors.OPEN: continue
 		var cl := mg._box(Vector3(62, 0.06, 42), ceil_m, Vector3(float(OfficeFloors.X[l]), FPP_CEIL + 0.03, 0), fpp_shell)
 		cl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		OfficeLook.light_panels(fpp_shell, Rect2(float(OfficeFloors.X[l]) - 30.0, -20.0, 60.0, 40.0), FPP_CEIL - 0.01, drawn_walls)
 	for d in decor:
 		if not d.get("draw", true): continue     # drawn by its own code (the trophy cabinet, the rooftop lounge)
 		var o := _oriented(d)
@@ -495,6 +496,7 @@ func _build_world() -> void:
 	for mr in MEETING: _build_meeting_screen(mr)
 	floors.build()
 	OfficeLook.wall_shadows(world, drawn_walls)
+	OfficeLook.skirting(world, drawn_walls)
 	OfficeLook.furniture_shadows(world, [fpp_shell])
 	# the hearing circle round you: people inside it hear you
 	my_ring = MeshInstance3D.new()
@@ -1757,6 +1759,11 @@ func _process(dt: float) -> void:
 	# outdoors on the ground: the real sky and a light haze that hides where the city stops being drawn
 	env.background_mode = Environment.BG_SKY if level == 0 else Environment.BG_COLOR
 	env.fog_enabled = level == 0
+	# indoors the ceiling lights and the light bouncing round the rooms fill the shade (no sky there)
+	var outdoors := level in OfficeFloors.OPEN
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if outdoors else Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.96, 0.93, 0.88)
+	env.ambient_light_energy = 0.75 if outdoors else 0.5
 	if fixed_cam.size() == 2:      # desktop checks: --cam=x,y,z,tx,ty,tz
 		cam.position = fixed_cam[0]; cam.look_at(fixed_cam[1]); return
 	if close_cam != Vector3.ZERO:

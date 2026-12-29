@@ -30,38 +30,54 @@ const WALL_PAINT := Color(0.93, 0.91, 0.88)
 
 
 ## The world environment and the sun. Returns [WorldEnvironment, DirectionalLight3D].
+## The sky is a real one (a Poly Haven HDRI): seen outdoors, and everywhere it gives the ambient light
+## and the reflections their colour, so shadows are tinted blue by the sky and lit sides warm by the sun.
+const SKY_HDRI := "res://assets/polyhaven/sky/kloofendal_48d_partly_cloudy_puresky_2k.hdr"
+
 static func light(world: Node3D, background: Color) -> Array:
 	var we := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR; env.background_color = background
-	var sky_m := ProceduralSkyMaterial.new()
-	sky_m.sky_top_color = Color(0.62, 0.7, 0.86)
-	sky_m.sky_horizon_color = Color(0.86, 0.84, 0.82)
-	sky_m.ground_horizon_color = Color(0.55, 0.5, 0.47)
-	sky_m.ground_bottom_color = Color(0.28, 0.25, 0.24)
-	var sky := Sky.new(); sky.sky_material = sky_m
+	var sky := Sky.new()
+	var pano := PanoramaSkyMaterial.new()
+	pano.panorama = load(SKY_HDRI)
+	pano.energy_multiplier = 1.0
+	sky.sky_material = pano
 	sky.radiance_size = Sky.RADIANCE_SIZE_64
 	env.sky = sky
+	env.sky_rotation = Vector3(0, deg_to_rad(SKY_YAW), 0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.9
+	env.ambient_light_energy = 0.75
 	env.ambient_light_sky_contribution = 1.0
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
-	env.tonemap_exposure = 1.15
-	env.glow_enabled = true; env.glow_intensity = 0.25; env.glow_bloom = 0.0
-	env.glow_hdr_threshold = 1.2
-	env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = Color(0.8, 0.8, 0.8)     # used on the ground level (the city)
-	env.fog_depth_begin = 220.0; env.fog_depth_end = 560.0; env.fog_density = 1.0; env.fog_sky_affect = 0.0
-	env.adjustment_enabled = true; env.adjustment_contrast = 1.06; env.adjustment_saturation = 1.04
+	env.tonemap_exposure = 1.1
+	env.glow_enabled = true; env.glow_intensity = 0.3; env.glow_bloom = 0.02
+	env.glow_hdr_threshold = 1.0
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_SCREEN
+	env.fog_mode = Environment.FOG_MODE_DEPTH; env.fog_light_color = Color(0.78, 0.82, 0.88)     # used on the ground level (the city): the haze takes the sky's colour
+	env.fog_depth_begin = 160.0; env.fog_depth_end = 560.0; env.fog_density = 1.0; env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true; env.adjustment_contrast = 1.08; env.adjustment_saturation = 1.05
 	we.environment = env
 	world.add_child(we)
+	# the sun: from the side and lower down (late morning), so faces and walls get light on one side
+	# and shade on the other instead of flat light from straight above; warm, against the blue sky fill
 	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(-58), deg_to_rad(28), 0)
-	sun.light_color = Color(1.0, 0.95, 0.88); sun.light_energy = 1.15
-	sun.shadow_enabled = true; sun.shadow_blur = 1.6; sun.shadow_opacity = 0.85
-	sun.directional_shadow_max_distance = 40
+	sun.rotation = Vector3(deg_to_rad(-48), deg_to_rad(SUN_YAW), 0)
+	sun.light_color = Color(1.0, 0.9, 0.78); sun.light_energy = 1.35
+	sun.shadow_enabled = true; sun.shadow_blur = 1.2; sun.shadow_opacity = 0.9
+	sun.shadow_bias = 0.1; sun.shadow_normal_bias = 1.5
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_split_1 = 0.25
+	sun.directional_shadow_max_distance = 60
+	sun.directional_shadow_fade_start = 0.85
 	world.add_child(sun)
 	return [we, sun]
+
+
+## Where the sun stands (degrees round from north) and the sky turned to put its bright side there.
+const SUN_YAW := 35.0
+const SKY_YAW := 45.0
 
 
 ## Clean painted walls: the plaster's surface bumps, none of its stains.
@@ -75,6 +91,77 @@ static func wall_material() -> StandardMaterial3D:
 	m.uv1_triplanar = true; m.uv1_world_triplanar = true; m.uv1_scale = Vector3.ONE * 0.5
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	return m
+
+
+## The ceiling (first person). Real ceilings are lit by light bouncing off the floor and walls, which
+## the web renderer can't work out, so it glows a little of its own colour instead of going dark grey.
+static func ceiling_material() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.9, 0.89, 0.87)
+	m.roughness = 0.95
+	m.emission_enabled = true; m.emission = Color(0.92, 0.9, 0.86); m.emission_energy_multiplier = 0.5
+	return m
+
+
+## Recessed light panels in a grid across the ceiling (first person), one draw call. `walls`: Rect2s on
+## the x/z map; a panel that would cross one is left out.
+static func light_panels(parent: Node3D, area: Rect2, y: float, walls: Array, step := 3.0) -> void:
+	var spots: Array = []
+	var z := area.position.y + step / 2.0
+	while z < area.end.y:
+		var x := area.position.x + step / 2.0
+		while x < area.end.x:
+			var free := true
+			for w in walls:
+				if (w as Rect2).grow(0.45).has_point(Vector2(x, z)): free = false; break
+			if free: spots.append(Vector3(x, y, z))
+			x += step
+		z += step
+	if spots.is_empty(): return
+	var quad := BoxMesh.new(); quad.size = Vector3(0.6, 0.02, 1.2)
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(1, 1, 1); m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.emission_enabled = true; m.emission = Color(1.0, 0.98, 0.94); m.emission_energy_multiplier = 1.6
+	quad.material = m
+	var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = quad; mm.instance_count = spots.size()
+	for i in spots.size(): mm.set_instance_transform(i, Transform3D(Basis(), spots[i]))
+	var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mmi)
+
+
+## A skirting board along the foot of every wall (both sides), all in one mesh: the dark line where
+## wall meets floor that every real room has.
+static func skirting(parent: Node3D, walls: Array) -> void:
+	if walls.is_empty(): return
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const H := 0.09
+	const OUT := 0.012
+	for w in walls:
+		var r: Rect2 = (w as Rect2).grow(OUT)
+		_box_into(st, Vector3(r.get_center().x, H / 2.0, r.get_center().y), Vector3(r.size.x, H, r.size.y))
+	st.generate_normals()
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.32, 0.3, 0.29); m.roughness = 0.55
+	var mi := MeshInstance3D.new(); mi.mesh = st.commit(); mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(mi)
+
+
+## The four sides of a box (no top or bottom) into a SurfaceTool, flat shaded.
+static func _box_into(st: SurfaceTool, c: Vector3, s: Vector3) -> void:
+	var h := s / 2.0
+	var faces := [
+		[Vector3(-h.x, -h.y, h.z), Vector3(h.x, -h.y, h.z), Vector3(h.x, h.y, h.z), Vector3(-h.x, h.y, h.z)],      # +z
+		[Vector3(h.x, -h.y, -h.z), Vector3(-h.x, -h.y, -h.z), Vector3(-h.x, h.y, -h.z), Vector3(h.x, h.y, -h.z)],  # -z
+		[Vector3(h.x, -h.y, h.z), Vector3(h.x, -h.y, -h.z), Vector3(h.x, h.y, -h.z), Vector3(h.x, h.y, h.z)],      # +x
+		[Vector3(-h.x, -h.y, -h.z), Vector3(-h.x, -h.y, h.z), Vector3(-h.x, h.y, h.z), Vector3(-h.x, h.y, -h.z)],  # -x
+		[Vector3(-h.x, h.y, h.z), Vector3(h.x, h.y, h.z), Vector3(h.x, h.y, -h.z), Vector3(-h.x, h.y, -h.z)],      # top
+	]
+	for f in faces:
+		for i in [0, 2, 1, 0, 3, 2]:
+			st.add_vertex(c + (f[i] as Vector3))
 
 
 static var _blob_mat: ShaderMaterial

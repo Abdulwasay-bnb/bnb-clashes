@@ -9,6 +9,7 @@
 - Character animations from **Mixamo** (Adobe), used under Mixamo's terms. They ship inside game builds only; the raw files are not in this repository.
 - **Furniture Kit** by Kenney (www.kenney.nl), CC0 (public domain) — office furniture in Mafia. `assets/kenney/furniture/`
 - Office furniture models from **Poly Haven** (polyhaven.com), CC0: potted_plant_04, painted_wooden_chair_01, modern_arm_chair_01, mid_century_lounge_chair, sofa_02, round_wooden_table_01, modern_coffee_table_01, metal_office_desk, wooden_display_shelves_01. `assets/polyhaven/`
+- Sky HDRI from **Poly Haven** (polyhaven.com), CC0: kloofendal_48d_partly_cloudy_puresky (by Greg Zaal). `assets/polyhaven/sky/`
 - Floor and wall textures from **Poly Haven** (polyhaven.com), CC0: laminate_floor_02, floor_tiles_06, concrete_tiles_02, dirty_carpet, grey_plaster. `assets/textures/`
 - Roads round the office (DHA Rahbar, Lahore) from **OpenStreetMap**: © OpenStreetMap contributors, ODbL (openstreetmap.org/copyright). Source extract `tools/data/dha_rahbar.osm.gz`; `tools/office_city.py` builds `assets/office/city.json` from it (the houses and plazas along the roads are made up).
 - Building footprints and place names round the office from **Overture Maps Foundation** (release 2026-11-18.0): buildings include Google Open Buildings (CC BY 4.0), Microsoft Global ML Building Footprints (ODbL) and OpenStreetMap (ODbL); places are CDLA Permissive 2.0. Extracts in `tools/data/overture_*.json*`.
