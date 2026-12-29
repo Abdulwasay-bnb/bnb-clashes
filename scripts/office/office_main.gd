@@ -167,6 +167,8 @@ var events: OfficeEvents                # trophy cabinet and the next tournament
 var desk_list: Array = []
 var my_desk := ""                       # the desk you're sitting at ("" if none)
 var screens := {}                       # meeting room -> {logo: Sprite3D, label: Label3D}: who is sharing there
+var minimap: OfficeMinimap             # the map of your level, bottom right
+var doors: OfficeDoors                 # real doors on the rooms (Jolt physics)
 var floors: OfficeFloors                # the levels: lifts, stairs, rooftop, parking
 var rides: OfficeRides                  # driving the parked cars and bikes, the rooftop parachute jump
 var level := 4                          # the level you're on
@@ -505,6 +507,11 @@ func _build_world() -> void:
 	_build_tea_bar()
 	for mr in MEETING: _build_meeting_screen(mr)
 	floors.build()
+	doors = OfficeDoors.new(); doors.main = self; doors.mg = mg; doors.font = font
+	doors.build(all_rooms(), ROOM_NAMES, fpp_shell)
+	doors.set_view(fpp)
+	for rid in doors.rooms_with_doors:      # the name is on the doors now, not floating over the wall
+		if room_signs.has(rid): (room_signs[rid] as Node3D).visible = false
 	OfficeLook.wall_shadows(world, drawn_walls)
 	OfficeLook.ceiling_shadows(fpp_shell, drawn_walls, FPP_CEIL - 0.004)
 	OfficeLook.polish_floors(mg._tex_cache)
@@ -925,6 +932,8 @@ func _init_me(m: Dictionary, spawn: Array) -> void:
 	cam.position = Vector3.ZERO
 	(layer.get_node("bg") as Control).visible = false
 	loading.visible = false
+	if minimap == null:
+		minimap = OfficeMinimap.new(); layer.add_child(minimap); minimap.setup(self, small)
 	_post({t = "costumes", names = Models.costume_names(String(C.id)), current = my_costume})
 
 
@@ -1324,6 +1333,7 @@ func _set_view(on: bool) -> void:
 	if on == fpp: return
 	fpp = on
 	if cam.has_node("Dust"): cam.get_node("Dust").visible = fpp
+	if doors != null: doors.set_view(fpp)
 	if fpp:
 		look_yaw = atan2(-my_dir.x, -my_dir.y) if my_dir != Vector2.ZERO else 0.0
 		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.05
@@ -1453,6 +1463,14 @@ func _aim(screen: Vector2) -> void:
 
 ## The nearest open floor next to p, in the same room, closest to you: a person at a desk or against a
 ## wall has no free floor at their exact spot, and walking at a blocked point only ends in the wall.
+## A click on the mini map: walk to that spot on this level (to the nearest free spot by it).
+func _walk_to_map(want: Vector2) -> void:
+	if OfficeRides.airborne(my_act) or my_act.begins_with("drive:"): return
+	if sim.blocked(want, RADIUS) and _free_near(want, room_at(want), false) == Vector2.INF: return
+	if my_act != "": _stand_up()
+	target = _free_near(want, room_at(want), false); route_t = 0.0; pending = ""
+
+
 func _free_near(p: Vector2, room: String, beside := false) -> Vector2:
 	for r in ([0.9, 1.3, 1.8, 2.4, 3.2] if beside else [0.0, 0.9, 1.3, 1.8, 2.4, 3.2]):
 		var best := Vector2.INF; var bd := INF
@@ -1762,6 +1780,12 @@ func _process(dt: float) -> void:
 	for a in [my_act] + people.values().map(func(v): return String(v.act)):
 		if String(a).begins_with("st:"): busy[int(String(a).substr(3))] = true
 	floors.tick(dt, busy)
+	# people's bodies push the doors
+	var at := {-1: my_rig.position}
+	for pid in people:
+		var pr: Node3D = people[pid].rig
+		if OfficeFloors.level_of(pr.position.x) == level: at[pid] = pr.position
+	doors.tick(at, level, _ceo_closed())
 	party.plates(stations, busy)
 	rides.show_parked(_driven())
 	# the city round the parking: built as you come near; out there the camera sees much further
