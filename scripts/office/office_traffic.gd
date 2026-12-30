@@ -33,6 +33,7 @@ var signals := []                 # [{p, u, right, span, group}]
 var lamps := []                   # per group: [red, amber, green] materials
 var phase := 0.0
 var root: Node3D
+var me := Vector2.ZERO            # where you are (jammed cars only squeeze through out of your sight)
 
 
 func setup(m, city: OfficeCity) -> void:
@@ -196,6 +197,7 @@ func tick(dt: float, me: Vector2, on_ground: bool) -> void:
 	root.visible = on_ground
 	if not on_ground or me.x > OfficeFloors.X[0] + 1600.0: return
 	dt = minf(dt, 0.1)
+	self.me = me
 	while cars.size() < COUNT: cars.append(_make(cars.size()))
 	# who's on the road: you, the others (walking or driving), and the traffic itself
 	var obs := []          # [pos, radius, heading or ZERO, car index or -1]
@@ -215,6 +217,7 @@ func tick(dt: float, me: Vector2, on_ground: bool) -> void:
 	var fresh := 0
 	for i in cars.size():
 		var c: Dictionary = cars[i]
+		if c.get("crashed", false): continue      # a wreck or a breakdown: OfficeStreet has it
 		if not c.on or (c.pos as Vector2).distance_to(me) > NEAR + 60.0:
 			if fresh < 2:      # a couple a frame
 				fresh += 1
@@ -235,10 +238,14 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 		if not c.on: return
 		r = roads[c.road]; tgt = _target(c)
 	var want := (tgt - pos).normalized()
+	if c.get("reckless", false) and c.has("target") and (c.target as Dictionary).get("on", false):     # eyes off the road: straight into it
+		want = (((c.target as Dictionary).pos as Vector2) - pos).normalized()
 	var h: Vector2 = c.h
 	var ang := h.angle_to(want)
 	var top: float = float(r.top) * float(c.jit)
 	if c.kind == "rickshaw": top = minf(top, 8.0)
+	var reckless: bool = c.get("reckless", false)      # not looking (OfficeStreet): on into whatever's ahead
+	if reckless: top = maxf(top * 1.4, float((c.target as Dictionary).get("speed", 0.0)) + 7.0) if c.has("target") else top * 1.4
 	var desired := top * (1.0 - clampf(absf(ang) - 0.15, 0.0, 1.1) / 1.5)       # ease off for bends
 	# anything in front: slow down, stop short of it
 	var half: Vector2 = c.size
@@ -253,7 +260,7 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 		if a <= 0.0 or a > look + float(o[1]): continue
 		if absf(rel.dot(side)) > half.y + float(o[1]) + 0.25: continue
 		if int(o[3]) >= 0:
-			if c.ghost > 0.0: continue
+			if c.ghost > 0.0 or reckless: continue
 			var oh: Vector2 = o[2]
 			if oh.dot(h) < -0.3: continue                     # coming the other way, in its own lane
 			if oh.dot(h) < 0.5 and int(o[3]) > i: continue    # crossing: the lower-numbered one goes first
@@ -261,7 +268,7 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 		var gap := a - half.x - float(o[1])
 		desired = minf(desired, maxf(gap - 1.2, 0.0) * 1.6)
 	# the chowk's lights
-	for s in signals:
+	for s in (signals if not reckless else []):
 		var u: Vector2 = s.u
 		if h.dot(u) < 0.8 or light(int(s.group)) == 2: continue
 		var rel: Vector2 = pos - (s.p as Vector2)
@@ -272,7 +279,7 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 	# stuck behind another car for long (a jam at a junction): squeeze on through it
 	if held_by_car and float(c.speed) < 0.3: c.wait += dt
 	else: c.wait = 0.0
-	if c.wait > 7.0: c.ghost = 2.5; c.wait = 0.0
+	if c.wait > 7.0 and pos.distance_to(me) > 70.0: c.ghost = 2.5; c.wait = 0.0   # near you they wait (and honk)
 	c.speed = move_toward(float(c.speed), desired, (10.0 if desired < float(c.speed) else 3.0) * dt)
 	var turn := clampf(ang, -1.0, 1.0) * clampf(float(c.speed) / 2.5, 0.25, 1.0) * 2.4 * dt
 	if absf(turn) > absf(ang): turn = ang

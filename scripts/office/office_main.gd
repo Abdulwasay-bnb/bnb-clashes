@@ -168,6 +168,7 @@ var desk_list: Array = []
 var my_desk := ""                       # the desk you're sitting at ("" if none)
 var screens := {}                       # meeting room -> {logo: Sprite3D, label: Label3D}: who is sharing there
 var minimap: OfficeMinimap             # the map of your level, bottom right
+var street: OfficeStreet                # life on the city's streets: real drivers, crashes, fights
 var doors: OfficeDoors                 # real doors on the rooms (Jolt physics)
 var baked_top: Node3D                  # the floors' and walls' baked light seen from above (office_bake.gd)
 var wall_rects_material: Material      # the walls' material (the furniture's baked light skips them)
@@ -270,6 +271,7 @@ func _ready() -> void:
 	city = OfficeCity.new(); city.setup(self); sim.city = city     # the neighbourhood round the parking
 	if not OS.get_cmdline_user_args().has("--bake-light"): OfficeBake.apply_city(city); OfficeBake.apply_city_far(city)     # its streets' baked light
 	npcs = OfficeNpcs.new(); npcs.setup(self, city)
+	if city.traffic != null: street = OfficeStreet.new(); street.setup(self, city.traffic)     # drivers, crashes, fights
 	desks.map_seats(seats, decor)
 	for id in ROOM_NAMES: rooms[id] = {name = ROOM_NAMES[id], kind = "room"}
 	_build_world()
@@ -1808,6 +1810,7 @@ func _process(dt: float) -> void:
 	# the city round the parking: built as you come near; out there the camera sees much further
 	city.tick(cam, my_rig.position + Vector3(0, 1.0, 0), not fpp and close_cam == Vector3.ZERO)
 	if city.traffic != null: city.traffic.tick(dt, my_pos, level == 0)
+	if street != null: street.tick(dt, level == 0)
 	npcs.tick(dt, my_pos, level)
 	cam.far = 600.0 if level == 0 else 160.0
 	# outdoors on the ground: the real sky and a light haze that hides where the city stops being drawn
