@@ -242,7 +242,9 @@ func bake(m: Node) -> void:
 			img.save_png(ProjectSettings.globalize_path(wall_path(l, view)))
 			if l in OfficeFloors.OPEN: img.save_png(ProjectSettings.globalize_path(wall_path(l, "fpp")))
 			print("BAKE walls %d %s: %d ms" % [l, view, Time.get_ticks_msec() - t1])
-	if not OS.get_cmdline_user_args().has("--no-city"): await _bake_city()
+	if not OS.get_cmdline_user_args().has("--no-city"):
+		if not OS.get_cmdline_user_args().has("--far-only"): await _bake_city()
+		await _bake_city_far()
 	print("BAKE done in %d s" % ((Time.get_ticks_msec() - t0) / 1000))
 
 
@@ -693,3 +695,128 @@ func _bake_city() -> void:
 			img.set_pixel(i, j, Color(v, v, v))
 	img.save_png(ProjectSettings.globalize_path(LIGHT_DIR + "city.png"))
 	print("BAKE city: %d s" % ((Time.get_ticks_msec() - t0) / 1000))
+
+
+## The rest of the city: 2 m a pixel over all of it (the near map, 1 m, stays where it is: this one
+## is left clear there). Baked in TILE-sized squares, each with only the buildings round it made solid.
+const FAR_TEXEL := 2.0
+const FAR_RAYS := 24
+const TILE := 400.0
+
+
+static func city_far_area(city) -> Rect2:
+	var b: Array = city.data.bounds
+	var ox := float(OfficeFloors.X[0])
+	return Rect2(ox + float(b[0]), float(b[1]), float(b[2]) - float(b[0]), float(b[3]) - float(b[1]))
+
+
+static func apply_city_far(city) -> void:
+	var p := LIGHT_DIR + "city_far.png"
+	if city == null or city.root == null or city.data.is_empty() or not ResourceLoader.exists(p): return
+	var r := city_far_area(city)
+	var m := ShaderMaterial.new(); m.shader = Shader.new(); m.shader.code = CEIL_SHADER.replace("0.75 *", "1.0 *").replace("cull_disabled", "cull_back")
+	m.set_shader_parameter("light", load(p))
+	m.set_shader_parameter("area", Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
+	m.render_priority = -2
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new(); pm.size = r.size
+	mi.mesh = pm; mi.material_override = m
+	mi.position = Vector3(r.get_center().x, -0.007, r.get_center().y)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.name = "BakedCityFar"
+	(city.root as Node3D).add_child(mi)
+
+
+func _city_faces(city, region: Rect2) -> PackedVector3Array:
+	# region in the city's own coordinates (x without the parking's offset)
+	var f := PackedVector3Array()
+	for k in city.chunks:
+		var kk: Vector2i = k
+		var cr := Rect2(Vector2(kk) * OfficeCity.CHUNK, Vector2(OfficeCity.CHUNK, OfficeCity.CHUNK))
+		if not cr.intersects(region): continue
+		if not city.built.has(kk): city._build(kk)
+		var node: Node3D = city.built[kk]
+		for n in node.find_children("*", "", true, false):
+			if n is MeshInstance3D:
+				var mi := n as MeshInstance3D
+				if mi.material_override != city.bld_m or mi.mesh == null: continue
+				f.append_array(mi.global_transform * mi.mesh.get_faces())
+			elif n is MultiMeshInstance3D:
+				var mm: MultiMesh = (n as MultiMeshInstance3D).multimesh
+				if mm == null or mm.mesh != city.crown_mesh: continue
+				var faces: PackedVector3Array = mm.mesh.get_faces()
+				var base: Transform3D = (n as Node3D).global_transform
+				for i in mm.instance_count: f.append_array(base * mm.get_instance_transform(i) * faces)
+	return f
+
+
+func _bake_city_far() -> void:
+	var city = main.city
+	if city == null or city.data.is_empty(): return
+	var t0 := Time.get_ticks_msec()
+	var r := city_far_area(city)
+	var near := city_area()
+	var ox := float(OfficeFloors.X[0])
+	var w := int(r.size.x / FAR_TEXEL); var h := int(r.size.y / FAR_TEXEL)
+	var vals := PackedFloat32Array(); vals.resize(w * h); vals.fill(-1.0)
+	var dirs: Array[Vector3] = []
+	for i in FAR_RAYS:
+		var u := (float(i) + 0.5) / FAR_RAYS
+		var rr := sqrt(u); var phi := TAU * _radical(i)
+		dirs.append(Vector3(rr * cos(phi), sqrt(1.0 - u), rr * sin(phi)))
+	var rng := RandomNumberGenerator.new(); rng.seed = 2027
+	_q.collision_mask = MASK_CITY
+	var tiles_x := int(ceil(r.size.x / TILE)); var tiles_z := int(ceil(r.size.y / TILE))
+	for tz in tiles_z:
+		for tx in tiles_x:
+			var tr := Rect2(r.position + Vector2(tx, tz) * TILE, Vector2(TILE, TILE)).intersection(r)
+			if near.encloses(tr): continue
+			var f := _city_faces(city, Rect2(tr.position - Vector2(ox, 0), tr.size).grow(90.0))
+			if f.is_empty():
+				# nothing here to shade the ground: leave it open sky
+				var i0 := int((tr.position.x - r.position.x) / FAR_TEXEL); var j0 := int((tr.position.y - r.position.y) / FAR_TEXEL)
+				for j in range(j0, mini(h, j0 + int(tr.size.y / FAR_TEXEL))):
+					for i in range(i0, mini(w, i0 + int(tr.size.x / FAR_TEXEL))): vals[j * w + i] = 1.0
+				continue
+			var sh := ConcavePolygonShape3D.new(); sh.set_faces(f); sh.backface_collision = true
+			var body := StaticBody3D.new(); body.collision_layer = MASK_CITY; body.collision_mask = 0
+			var cs := CollisionShape3D.new(); cs.shape = sh
+			body.add_child(cs); (main.world as Node3D).add_child(body)
+			for k in 2: await main.get_tree().physics_frame
+			var i0 := int((tr.position.x - r.position.x) / FAR_TEXEL); var j0 := int((tr.position.y - r.position.y) / FAR_TEXEL)
+			var i1 := mini(w, i0 + int(ceil(tr.size.x / FAR_TEXEL))); var j1 := mini(h, j0 + int(ceil(tr.size.y / FAR_TEXEL)))
+			for j in range(j0, j1):
+				for i in range(i0, i1):
+					var x := r.position.x + (i + 0.5) * FAR_TEXEL
+					var z := r.position.y + (j + 0.5) * FAR_TEXEL
+					if near.grow(-1.0).has_point(Vector2(x, z)): continue
+					var p := Vector3(x, 0.05, z)
+					var rot := rng.randf() * TAU
+					var c2 := cos(rot); var sn := sin(rot)
+					var e := 0.0
+					for d in dirs:
+						var dir := Vector3(d.x * c2 - d.z * sn, d.y, d.x * sn + d.z * c2)
+						_q.from = p; _q.to = p + dir * 80.0
+						var hit := _space.intersect_ray(_q)
+						if hit.is_empty(): e += 1.0
+						else: e += 0.22 * clampf(p.distance_to(hit.position) / 16.0, 0.0, 1.0)
+					vals[j * w + i] = e / FAR_RAYS
+			body.queue_free()
+			for k in 2: await main.get_tree().physics_frame
+			print("BAKE city far tile %d,%d: %d triangles" % [tx, tz, f.size() / 3])
+	var img := Image.create(w, h, true, Image.FORMAT_RGB8)
+	for j in h:
+		for i in w:
+			var k := j * w + i
+			if vals[k] < 0.0: img.set_pixel(i, j, Color.WHITE); continue
+			var s := 0.0; var n := 0.0
+			for dj in range(-1, 2):
+				for di in range(-1, 2):
+					var ii := i + di; var jj := j + dj
+					if ii < 0 or jj < 0 or ii >= w or jj >= h or vals[jj * w + ii] < 0.0: continue
+					var wt := 2.0 if di == 0 and dj == 0 else 1.0
+					s += vals[jj * w + ii] * wt; n += wt
+			var v := clampf(pow((s / n) / 0.92, 1.6), 0.3, 1.0)
+			img.set_pixel(i, j, Color(v, v, v))
+	img.save_png(ProjectSettings.globalize_path(LIGHT_DIR + "city_far.png"))
+	print("BAKE city far: %d s" % ((Time.get_ticks_msec() - t0) / 1000))

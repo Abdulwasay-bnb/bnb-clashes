@@ -268,7 +268,7 @@ func _ready() -> void:
 	floors = OfficeFloors.new(); floors.main = self; floors.mg = mg; floors.font = font
 	rides = OfficeRides.new(); rides.setup(self)
 	city = OfficeCity.new(); city.setup(self); sim.city = city     # the neighbourhood round the parking
-	if not OS.get_cmdline_user_args().has("--bake-light"): OfficeBake.apply_city(city)     # its streets' baked light
+	if not OS.get_cmdline_user_args().has("--bake-light"): OfficeBake.apply_city(city); OfficeBake.apply_city_far(city)     # its streets' baked light
 	npcs = OfficeNpcs.new(); npcs.setup(self, city)
 	desks.map_seats(seats, decor)
 	for id in ROOM_NAMES: rooms[id] = {name = ROOM_NAMES[id], kind = "room"}
