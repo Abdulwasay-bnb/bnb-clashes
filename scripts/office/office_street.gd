@@ -162,7 +162,7 @@ func _drivers(dt: float) -> void:
 		assign_t = 0.4
 		var near: Array = []
 		for c in traffic.cars:
-			if not c.on or not (c.node as Node3D).visible or c.get("crashed", false): continue
+			if not c.on or not (c.node as Node3D).visible or c.get("crashed", false) or c.get("ambulance", false): continue
 			var d := (c.pos as Vector2).distance_to(main.my_pos)
 			if d < DRIVER_R: near.append([d, c])
 		near.sort_custom(func(a, b): return a[0] < b[0])
@@ -239,6 +239,7 @@ func crash(a: Dictionary, b: Dictionary, by_me := false) -> void:
 	var ev := {kind = "crash", cars = cars, t = 0.0, people = [], by_me = by_me, at = Vector2(at.x, at.z), phase = "impact"}
 	print("STREET crash: %s at %s (by you: %s)" % [cars.map(func(c): return c.kind), ev.at, by_me])
 	if follow and not by_me: main.my_pos = (ev.at as Vector2) + Vector2(0.0, 9.0)
+	_dispatch(ev)
 	for c in cars:
 		if c.has("driver"):
 			var p: Dictionary = c.driver
@@ -262,11 +263,11 @@ func _stage_crash() -> bool:
 	var me: Vector2 = main.my_pos
 	var best: Array = []
 	for a in traffic.cars:
-		if not a.on or a.get("crashed", false) or float(a.speed) < 3.0 or String(a.kind) == "bike" and randf() < 0.5: continue
+		if not a.on or a.get("crashed", false) or a.get("ambulance", false) or float(a.speed) < 3.0 or String(a.kind) == "bike" and randf() < 0.5: continue
 		var da := (a.pos as Vector2).distance_to(me)
 		if da < 12.0 or da > 35.0: continue
 		for b in traffic.cars:
-			if b == a or not b.on or b.get("crashed", false): continue
+			if b == a or not b.on or b.get("crashed", false) or b.get("ambulance", false): continue
 			var rel: Vector2 = (b.pos as Vector2) - (a.pos as Vector2)
 			var d := rel.length()
 			if d < 5.0 or d > 26.0: continue
@@ -291,6 +292,7 @@ func _collisions() -> void:
 		if a.get("reckless", false):
 			for b in cars:
 				if b == a or not b.on: continue
+				if b.get("ambulance", false): continue
 				if _overlap(a, b, 0.15):
 					if b.get("crashed", false): crash(a, {})
 					else: crash(a, b)
@@ -303,7 +305,7 @@ func _collisions() -> void:
 	if String(main.my_act).begins_with("drive:") and my_speed > 4.0 and not OfficeRides.is_heli(main.my_act):
 		var me := {pos = main.my_pos, h = main.my_dir, size = Vector2(2.1, 0.95)}
 		for c in cars:
-			if not c.on or c.get("crashed", false): continue
+			if not c.on or c.get("crashed", false) or c.get("ambulance", false): continue
 			if _overlap(me, c, 0.1):
 				_ensure_driver(c)
 				crash(c, {}, true)
@@ -553,6 +555,7 @@ func _stage_fight() -> bool:
 		_say(p, FIGHT_SAY + ANGRY.slice(5, 9))
 	events.append({kind = "fight", people = [a, b], t = 0.0, at = spot, phase = "argue", cars = []})
 	if follow: main.my_pos = spot + Vector2(0.0, 8.0)
+	_dispatch(events[-1])
 	return true
 
 
@@ -650,8 +653,10 @@ func tick(dt: float, on_ground: bool) -> void:
 	if pool.size() < DRIVERS:         # the drivers' bodies: one every few frames
 		pool.append(_person(pool.size()))
 		return
+	if ambulances.is_empty(): _make_ambulances(); return
 	_drivers(dt)
 	_collisions()
+	_ambulance_tick(dt)
 	var i := 0
 	while i < events.size():
 		var ev: Dictionary = events[i]
@@ -688,3 +693,193 @@ func _honk(dt: float) -> void:
 		hp.pitch_scale = randf_range(0.85, 1.2)
 		(c.node as Node3D).add_child(hp); hp.play(); hp.finished.connect(hp.queue_free)
 		return
+
+
+# ---------------------------------------------------------------- ambulances
+## Two ambulances drive the streets round you: CHHIPA, driven by Chippa Sahab himself, and EDHI. When
+## something happens they turn their sirens and lights on and race to it; the driver gets out, sees to
+## the hurt, calms everyone down and goes back to his rounds.
+const AMBULANCES := [
+	{name = "CHHIPA", stripe = Color(0.85, 0.06, 0.08), driver = "Chippa Sahab",
+		look = {model = "male", skin = "#b07c5a", hair_style = "hair_short", hair = "#ffffff", face = "none", glasses = true,
+			outfit = "pakistani", colour = "#2f6e3e", build = "heavy"},
+		say = ["Chhipa aa gaya!", "Koi zakhmi to nahi?", "Larai band karo, Hoo! Haa!", "Sabar karo bhaiyo", "Hospital chalein?"]},
+	{name = "EDHI", stripe = Color(0.1, 0.25, 0.7), driver = "Edhi paramedic",
+		look = {model = "male", skin = "#b98563", hair_style = "hair_army", hair = "#141010", face = "beard", outfit = "staff", colour = "#e8e6df"},
+		say = ["Edhi ambulance, rasta do!", "Saans le rahe ho?", "Dard kahan hai?", "Chalo, sab theek ho jaye ga", "Patti kar deta hoon"]}]
+const AMB_SEAT := Vector3(0.38, -0.08, 0.2)
+var ambulances: Array = []
+var siren: AudioStream
+var blink_t := 0.0
+
+
+func _make_ambulances() -> void:
+	if ResourceLoader.exists("res://assets/audio/office/siren.wav"): siren = load("res://assets/audio/office/siren.wav")
+	for a in AMBULANCES:
+		var n := Node3D.new(); traffic.root.add_child(n)
+		main.floors._car(Vector2.ZERO, Color(0.96, 0.96, 0.95), false, n, "ev", Color(0.96, 0.96, 0.95))
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			var m3 := mi as MeshInstance3D
+			for s in m3.mesh.get_surface_count():
+				var mat := m3.mesh.surface_get_material(s)
+				if mat != null and mat.resource_name == "glass": m3.set_surface_override_material(s, glass_m)
+		var stripe := StandardMaterial3D.new(); stripe.albedo_color = a.stripe
+		for sx in [-1.0, 1.0]:
+			var st := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.02, 0.16, 3.6); st.mesh = bm
+			st.material_override = stripe; st.position = Vector3(sx * 0.875, 0.72, 0.0); n.add_child(st)
+			var l := Label3D.new(); l.text = "%s\nAMBULANCE" % a.name; l.font = main.font; l.font_size = 56; l.pixel_size = 0.006
+			l.modulate = a.stripe; l.outline_size = 0; l.double_sided = false
+			l.position = Vector3(sx * 0.885, 1.05, 0.15); l.rotation.y = sx * PI / 2.0
+			n.add_child(l)
+		var top := Label3D.new(); top.text = a.name; top.font = main.font; top.font_size = 80; top.pixel_size = 0.008
+		top.modulate = a.stripe; top.outline_size = 0; top.rotation.x = -PI / 2.0; top.position = Vector3(0, 1.72, 0.6)
+		n.add_child(top)
+		# the light bar: red and blue, flashing when it's on a call
+		var lights: Array = []
+		for k in 2:
+			var lm := StandardMaterial3D.new(); lm.albedo_color = [Color(0.9, 0.1, 0.1), Color(0.15, 0.3, 1.0)][k]
+			lm.emission_enabled = true; lm.emission = lm.albedo_color; lm.emission_energy_multiplier = 0.0
+			var lb := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.5, 0.12, 0.22); lb.mesh = bm
+			lb.material_override = lm; lb.position = Vector3(-0.28 + 0.56 * k, 1.75, -0.35); n.add_child(lb)
+			lights.append(lm)
+		var glow := OmniLight3D.new(); glow.omni_range = 9.0; glow.light_energy = 0.0; glow.position = Vector3(0, 2.0, -0.35)
+		n.add_child(glow)
+		var sp := AudioStreamPlayer3D.new(); sp.stream = siren; sp.unit_size = 14.0; sp.max_distance = 160.0; sp.volume_db = -4.0
+		n.add_child(sp)
+		if siren is AudioStreamWAV:
+			(siren as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD; (siren as AudioStreamWAV).loop_end = (siren as AudioStreamWAV).data.size() / 2
+		n.visible = false
+		var C: Dictionary = main._custom_character(9700 + ambulances.size(), a.look)
+		if a.driver == "Chippa Sahab" and Models.LIST.has(String(C.id)):
+			pass
+		var rig: Node3D = Main.make_rig(C, 0)
+		main.world.add_child(rig); rig.visible = false
+		if rig is VrmRig and a.driver == "Chippa Sahab" and main.npcs != null:
+			main.npcs._big_beard(rig, Color(0.97, 0.97, 0.95)); main.npcs._whiten(rig)
+		var b := Label3D.new()
+		b.font = main.font; b.font_size = 64; b.outline_size = 14; b.pixel_size = 0.006
+		b.billboard = BaseMaterial3D.BILLBOARD_ENABLED; b.modulate = Color(0.85, 1.0, 0.85); b.outline_modulate = Color(0.02, 0.15, 0.05)
+		b.visible = false; b.no_depth_test = true
+		main.world.add_child(b)
+		var fx := AudioStreamPlayer3D.new(); rig.add_child(fx)
+		var person := {rig = rig, C = C, bubble = b, fx = fx, car = {}, busy = true, pos = Vector2.ZERO, dir = Vector2(0, 1),
+			goal = Vector2.INF, clip = "idle_relaxed", t = 0.0, say = [], say_t = 0.0, seq = [], si = 0, st = 0.0, hit_at = -1.0}
+		var c := {node = n, kind = "car", size = Vector2(2.0, 0.9), jit = 1.0, on = false, road = 0, n = 0, d = 1, pos = Vector2.ZERO,
+			h = Vector2(1, 0), speed = 0.0, wait = 0.0, ghost = 0.0, ambulance = true, amb = a, lights = lights, glow = glow,
+			siren_player = sp, medic = person}
+		traffic.cars.append(c)
+		ambulances.append(c)
+
+
+## Put c on the road nearest `at`, BACK metres back along it, heading for `at`.
+func _upstream(c: Dictionary, at: Vector2, back := 55.0) -> bool:
+	var best: Array = []; var bd := 25.0
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var k: Vector2i = traffic._ikey(at) + Vector2i(dx, dz)
+			for e in traffic.index.get(k, []):
+				var r: Dictionary = traffic.roads[e[0]]
+				var p: PackedVector2Array = r.p
+				var i: int = e[1]
+				var d := Geometry2D.get_closest_point_to_segment(at, p[i], p[i + 1]).distance_to(at)
+				if d < bd: bd = d; best = [e[0], i]
+	if best.is_empty(): return false
+	var r: Dictionary = traffic.roads[best[0]]
+	var p: PackedVector2Array = r.p
+	var i: int = best[1]
+	var dirn := 1 if (r.ow or randf() < 0.5) else -1
+	# walk back from `at` along the road, against the way it'll drive, `back` metres
+	var k: int = i if dirn == 1 else i + 1            # the vertex just behind `at`
+	var here := at
+	var acc := 0.0
+	var start := Vector2.INF
+	while true:
+		var seg := here.distance_to(p[k])
+		if acc + seg >= back:
+			start = here.lerp(p[k], (back - acc) / maxf(seg, 0.001)); break
+		acc += seg; here = p[k]
+		var kk := k - dirn
+		if kk < 0 or kk >= p.size(): start = p[k]; break
+		k = kk
+	var nxt := k + dirn          # the vertex it drives to first: just past the start, towards `at`
+	if nxt < 0 or nxt >= p.size(): return false
+	var h := (p[nxt] - start).normalized()
+	if h == Vector2.ZERO: return false
+	var spot := start
+	c.road = best[0]; c.d = dirn; c.n = nxt
+	c.pos = spot + Vector2(h.y, -h.x) * traffic._lane(c, r); c.h = h; c.speed = 6.0; c.wait = 0.0; c.on = true
+	(c.node as Node3D).visible = true; (c.node as Node3D).set_meta("placed", true)
+	(c.node as Node3D).position = Vector3((c.pos as Vector2).x, 0, (c.pos as Vector2).y)
+	return true
+
+
+## Something's happened at `at`: the nearer ambulance goes, siren on.
+func _dispatch(ev: Dictionary) -> void:
+	var best: Dictionary = {}; var bd := INF
+	for c in ambulances:
+		if c.has("dest") or c.get("crashed", false): continue
+		var d := (c.pos as Vector2).distance_to(ev.at) if c.on else 9999.0
+		if d < bd: bd = d; best = c
+	if best.is_empty(): return
+	if not _upstream(best, ev.at):      # down the same road, a little way back, coming this way
+		if not best.on: return
+	if not best.on: return
+	best.dest = ev.at; best.call = ev
+	(best.siren_player as AudioStreamPlayer3D).play()
+	ev.ambulance = best
+	print("STREET ambulance %s on its way, %.0f m off" % [best.amb.name, (best.pos as Vector2).distance_to(ev.at)])
+
+
+func _ambulance_tick(dt: float) -> void:
+	blink_t += dt
+	var flash := int(blink_t * 5.0) % 2
+	for c in ambulances:
+		var n: Node3D = c.node
+		var med: Dictionary = c.medic
+		var rig: Node3D = med.rig
+		var on_call: bool = c.has("dest")
+		var lights: Array = c.lights
+		for k in 2: (lights[k] as StandardMaterial3D).emission_energy_multiplier = (4.0 if k == flash else 0.3) if on_call else 0.0
+		(c.glow as OmniLight3D).light_energy = (1.6 if on_call else 0.0)
+		(c.glow as OmniLight3D).light_color = [Color(1, 0.15, 0.1), Color(0.2, 0.35, 1.0)][flash]
+		if not c.on or not n.visible:
+			rig.visible = false; (med.bubble as Label3D).visible = false
+			continue
+		var phase := String(c.get("amb_phase", ""))
+		if on_call and OS.get_cmdline_user_args().has("--street-log") and int(blink_t * 5.0) % 15 == 0 and flash == 0:
+			print("STREET amb %s: %.1f m to go, speed %.1f, wait %.1f, road %d" % [c.amb.name, (c.pos as Vector2).distance_to(c.dest), c.speed, c.wait, c.road])
+		if on_call and phase == "" and (c.pos as Vector2).distance_to(c.dest) < 13.0:
+			c.amb_phase = "out"; c.crashed = true; c.speed = 0.0; c.amb_t = 0.0
+			print("STREET ambulance %s arrived" % c.amb.name)
+			(c.siren_player as AudioStreamPlayer3D).stop()
+			med.pos = _door(c)
+			var ev: Dictionary = c.call
+			var hurt: Vector2 = ev.at
+			for p in ev.get("people", []):
+				if p.get("thrown", false) or String((p.seq as Array)[0][0] if not (p.seq as Array).is_empty() else "") == "knockdown": hurt = p.pos
+			med.goal = hurt + Vector2(1.2, 0.6); med.face_to = hurt
+			med.seq = [["in_thinking", 3.0], ["in_point", 0.0], ["in_phone", 3.0], ["in_shrug", 0.0]]; med.si = 0; med.st = 0.0
+			_say(med, c.amb.say)
+			phase = "out"
+		if phase == "out":
+			c.amb_t = float(c.amb_t) + dt
+			var ev2: Dictionary = c.call
+			var done := float(c.amb_t) > 26.0 or String(ev2.get("phase", "")) in ["back", "wreck", "leave", ""] and float(c.amb_t) > 12.0
+			if done:
+				c.amb_phase = "in"; med.goal = _door(c); med.seq = []; med.say = []; med.erase("face_to")
+			_event_people_tick({people = [med]}, dt)
+			continue
+		if phase == "in":
+			_event_people_tick({people = [med]}, dt)
+			if (med.goal as Vector2) == Vector2.INF or float(c.amb_t) > 40.0:
+				c.amb_phase = ""; c.crashed = false; c.erase("dest"); c.erase("call")
+				(med.bubble as Label3D).visible = false
+			else:
+				c.amb_t = float(c.amb_t) + dt
+				continue
+		# driving: him at the wheel
+		rig.visible = true
+		rig.global_position = n.global_transform * AMB_SEAT
+		rig.rotation = Vector3(0, n.global_rotation.y + PI, 0)
+		main._animate(rig, med.C, "m_sit", 0.0)
+		(med.bubble as Label3D).visible = false

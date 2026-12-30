@@ -177,6 +177,17 @@ func _next(c: Dictionary) -> void:
 			c.d = -c.d; c.n = clampi(c.n + c.d, 0, p.size() - 1)
 		else: c.on = false; c.node.visible = false
 		return
+	if c.has("dest"):      # on a call: the way that heads most towards it
+		var to: Vector2 = ((c.dest as Vector2) - here).normalized()
+		var pick: Array = best[0]; var bd := -9.0
+		for b in best:
+			var o: Array = b[0]
+			var q: PackedVector2Array = roads[o[0]].p
+			var dot := (q[o[1] + o[2]] - q[o[1]]).normalized().dot(to)
+			if dot > bd: bd = dot; pick = b
+		var po: Array = pick[0]
+		c.road = po[0]; c.d = po[2]; c.n = int(po[1]) + int(po[2])
+		return
 	var roll := randf() * total
 	for b in best:
 		roll -= float(b[1])
@@ -244,8 +255,10 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 	var ang := h.angle_to(want)
 	var top: float = float(r.top) * float(c.jit)
 	if c.kind == "rickshaw": top = minf(top, 8.0)
-	var reckless: bool = c.get("reckless", false)      # not looking (OfficeStreet): on into whatever's ahead
-	if reckless: top = maxf(top * 1.4, float((c.target as Dictionary).get("speed", 0.0)) + 7.0) if c.has("target") else top * 1.4
+	var reckless: bool = c.get("reckless", false) and not c.has("dest")      # not looking (OfficeStreet): on into whatever's ahead
+	var siren: bool = c.has("dest")
+	if siren: top *= 1.35          # on a call: faster, and through the lights
+	if reckless and not c.has("dest"): top = maxf(top * 1.4, float((c.target as Dictionary).get("speed", 0.0)) + 7.0) if c.has("target") else top * 1.4
 	var desired := top * (1.0 - clampf(absf(ang) - 0.15, 0.0, 1.1) / 1.5)       # ease off for bends
 	# anything in front: slow down, stop short of it
 	var half: Vector2 = c.size
@@ -268,7 +281,7 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 		var gap := a - half.x - float(o[1])
 		desired = minf(desired, maxf(gap - 1.2, 0.0) * 1.6)
 	# the chowk's lights
-	for s in (signals if not reckless else []):
+	for s in (signals if not (reckless or siren) else []):
 		var u: Vector2 = s.u
 		if h.dot(u) < 0.8 or light(int(s.group)) == 2: continue
 		var rel: Vector2 = pos - (s.p as Vector2)
