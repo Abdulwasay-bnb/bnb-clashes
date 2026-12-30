@@ -56,6 +56,8 @@ var honk_t := 0.0
 var _me_last := Vector2.INF
 var my_speed := 0.0
 var follow := false
+var jail: OfficeJail
+var police: OfficePolice
 
 
 func setup(m, t: OfficeTraffic) -> void:
@@ -82,6 +84,11 @@ func setup(m, t: OfficeTraffic) -> void:
 	if args.has("--break-now"): break_t = 0.0
 	if args.has("--street-quiet"): crash_t = 9999.0; fight_t = 9999.0; break_t = 9999.0
 	follow = args.has("--follow")     # testing: put you next to whatever happens
+	if main.city != null and main.city.root != null:
+		jail = OfficeJail.new(); jail.setup(main, main.city)
+		police = OfficePolice.new(); police.setup(self, jail)
+		if args.has("--arrest-me"): police.test = "crash"      # testing: the police come for you
+		if args.has("--challan-me"): police.test = "signal"
 
 
 # ---------------------------------------------------------------- people
@@ -309,6 +316,7 @@ func _collisions() -> void:
 			if _overlap(me, c, 0.1):
 				_ensure_driver(c)
 				crash(c, {}, true)
+				if police != null: police.offence("crash", "causing an accident")
 				return
 
 
@@ -336,7 +344,9 @@ func _walk_to(p: Dictionary, goal: Vector2) -> void:
 
 
 func _event_people_tick(ev: Dictionary, dt: float) -> void:
+	var cops: bool = ev.get("police", false)
 	for p in ev.people:
+		if p.get("held", false) and not cops: continue      # the police have him now
 		var rig: Node3D = p.rig
 		rig.visible = true
 		p.t = float(p.t) + dt
@@ -346,9 +356,9 @@ func _event_people_tick(ev: Dictionary, dt: float) -> void:
 			var to: Vector2 = goal - (p.pos as Vector2)
 			if to.length() < 0.25: p.goal = Vector2.INF
 			else:
-				p.pos = (p.pos as Vector2) + to.normalized() * minf(1.6 * dt, to.length())
+				p.pos = (p.pos as Vector2) + to.normalized() * minf(float(p.get("speed", 1.6)) * dt, to.length())
 				p.dir = to.normalized(); moving = true
-		var clip := "m_walk"
+		var clip := "m_run" if float(p.get("speed", 1.6)) > 2.6 else "m_walk"
 		var ct := float(p.t)
 		if not moving:
 			var seq: Array = p.seq
@@ -430,6 +440,7 @@ func _crash_tick(ev: Dictionary, dt: float) -> bool:
 			p.once = false
 			_walk_to(p, p.meet)
 			_say(p, AT_YOU if ev.by_me else ANGRY)
+	if people.any(func(q): return q.get("held", false)): people = people.filter(func(q): return not q.get("held", false))
 	if ev.phase == "walk" and people.all(func(q): return (q.goal as Vector2) == Vector2.INF) or ev.phase == "walk" and t > 12.0:
 		ev.phase = "argue"; ev.argue_t = t
 		for i in people.size():
@@ -440,9 +451,9 @@ func _crash_tick(ev: Dictionary, dt: float) -> bool:
 			p.si = i; p.st = 0.0
 		_onlookers(ev, true)
 	if ev.phase == "argue":
-		if people.size() < 2 and ev.by_me: (people[0] as Dictionary).face_to = main.my_pos
+		if people.size() < 2 and ev.by_me and not people.is_empty(): (people[0] as Dictionary).face_to = main.my_pos
 		if t - float(ev.argue_t) > 9.0:
-			if people.size() == 2 and randf() < 0.65:
+			if people.size() == 2 and randf() < 0.65 and not ev.has("police_here"):
 				ev.phase = "fight"; ev.fight_t = t
 				var a: Dictionary = people[0]; var b: Dictionary = people[1]
 				a.seq = [["idle_fight", 0.8], ["atk_hook", 0.0], ["atk_jab_b", 0.0], ["idle_fight", 0.6], ["hit_head", 0.0], ["atk_cross", 0.0]]
@@ -457,6 +468,7 @@ func _crash_tick(ev: Dictionary, dt: float) -> bool:
 				for p in people:
 					p.seq = [["in_phone", 4.0], ["in_shrug", 0.0], ["idle_impatient", 2.0]]; p.si = 0; p.st = 0.0
 					_say(p, ["Theek hai, insurance wale ko phone karo", "Chalo, mechanic bulata hoon", "Allah ka shukar hai koi zakhmi nahi hua"])
+	if ev.phase == "fight" and people.size() < 2: ev.phase = "calm"; ev.calm_t = t - 8.0
 	if ev.phase == "fight" and t - float(ev.fight_t) > 11.0:
 		ev.phase = "knock"; ev.knock_t = t
 		var loser: Dictionary = people[randi() % 2]
@@ -485,6 +497,7 @@ func _crash_tick(ev: Dictionary, dt: float) -> bool:
 
 func _clear_crash(ev: Dictionary) -> void:
 	for p in ev.people:
+		if p.get("held", false): continue
 		p.busy = false; p.say = []; p.erase("from_car"); p.erase("thrown"); p.erase("face_to")
 		(p.rig as Node3D).visible = false; (p.bubble as Label3D).visible = false
 	for c in ev.cars:
@@ -564,7 +577,7 @@ func _fight_tick(ev: Dictionary, dt: float) -> bool:
 	var t: float = ev.t
 	var people: Array = ev.people
 	var a: Dictionary = people[0]; var b: Dictionary = people[1]
-	a.face_to = b.pos; b.face_to = a.pos
+	if not a.get("held", false) and not b.get("held", false): a.face_to = b.pos; b.face_to = a.pos
 	if ev.phase == "argue" and t > 9.0:
 		ev.phase = "fight"
 		a.seq = [["idle_fight", 0.7], ["atk_jab_b", 0.0], ["atk_hook", 0.0], ["hit_body", 0.0], ["idle_fight", 0.5], ["atk_cross", 0.0]]
@@ -584,8 +597,9 @@ func _fight_tick(ev: Dictionary, dt: float) -> bool:
 			p.erase("face_to"); p.seq = []; p.once = false; p.say = []
 			p.goal = (p.pos as Vector2) + ((p.pos as Vector2) - at).normalized() * 25.0
 	_event_people_tick(ev, dt)
-	if ev.phase == "leave" and (t > 45.0 or people.all(func(q): return (q.goal as Vector2) == Vector2.INF)):
+	if ev.phase == "leave" and (t > 45.0 or people.all(func(q): return q.get("held", false) or (q.goal as Vector2) == Vector2.INF)):
 		for p in people:
+			if p.get("held", false): continue
 			p.busy = false; (p.rig as Node3D).visible = false; (p.bubble as Label3D).visible = false
 		return false
 	return true
@@ -644,19 +658,24 @@ func tick(dt: float, on_ground: bool) -> void:
 	if not on_ground:
 		for p in pool:
 			(p.rig as Node3D).visible = false; (p.bubble as Label3D).visible = false
+		for c in ambulances:
+			((c.medic as Dictionary).rig as Node3D).visible = false
+		if police != null: police.hide_all()
 		return
 	# their moves load a few a frame the first time you're down here (the office loads only its own up front)
 	if clip_i < CLIPS.size():
 		var cn: String = CLIPS[clip_i]; clip_i += 1
 		if not ClipLib.has(cn) and ResourceLoader.exists(ClipLib.DIR + cn + ".fbx"): ClipLib._load_one(cn + ".fbx")
 		return
-	if pool.size() < DRIVERS:         # the drivers' bodies: one every few frames
+	if pool.filter(func(q): return not q.get("held", false)).size() < DRIVERS and pool.size() < DRIVERS + 8:      # the drivers' bodies: one every few frames (more as the jail fills)
 		pool.append(_person(pool.size()))
 		return
 	if ambulances.is_empty(): _make_ambulances(); return
+	if police != null and police.make_next(): return
 	_drivers(dt)
 	_collisions()
 	_ambulance_tick(dt)
+	if police != null: police.tick(dt)
 	var i := 0
 	while i < events.size():
 		var ev: Dictionary = events[i]
@@ -815,6 +834,7 @@ func _upstream(c: Dictionary, at: Vector2, back := 55.0) -> bool:
 
 ## Something's happened at `at`: the nearer ambulance goes, siren on.
 func _dispatch(ev: Dictionary) -> void:
+	if police != null: police.dispatch(ev)
 	var best: Dictionary = {}; var bd := INF
 	for c in ambulances:
 		if c.has("dest") or c.get("crashed", false): continue
@@ -883,3 +903,29 @@ func _ambulance_tick(dt: float) -> void:
 		rig.rotation = Vector3(0, n.global_rotation.y + PI, 0)
 		main._animate(rig, med.C, "m_sit", 0.0)
 		(med.bubble as Label3D).visible = false
+
+
+## The police have taken p: the rest of them calm down and go their ways (OfficePolice does the rest).
+func hold(ev: Dictionary, p: Dictionary) -> void:
+	p.held = true
+	ev.police_here = true
+	var rest: Array = (ev.people as Array).filter(func(q): return not q.get("held", false))
+	match String(ev.kind):
+		"crash":
+			if not String(ev.phase) in ["back", "wreck"]:
+				ev.phase = "back"; ev.back_t = ev.t
+				_onlookers(ev, false)
+				for q in rest:
+					q.once = false; q.seq = []; q.erase("face_to")
+					_say(q, ["Theek hai sahab", "Main to gawah hoon", "Jee sahab"])
+					_walk_to(q, _door(q.from_car))
+		"fight":
+			if String(ev.phase) != "leave":
+				ev.phase = "leave"
+				_onlookers(ev, false)
+				var at: Vector2 = ev.at
+				for q in rest:
+					q.erase("face_to"); q.seq = []; q.once = false
+					_say(q, ["Maine kuch nahi kiya!", "Shukriya sahab"])
+					q.goal = (q.pos as Vector2) + ((q.pos as Vector2) - at).normalized() * 25.0
+	print("STREET %s: police took one (%d left)" % [ev.kind, rest.size()])

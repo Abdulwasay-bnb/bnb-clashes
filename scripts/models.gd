@@ -244,6 +244,9 @@ static func _outfit(kind: String, pal: Array, hair: Dictionary, female: bool, va
 		"staff":   # office staff: plain polo shirt, work trousers
 			tint.merge({"Tops": S.call(Color(0.32, 0.45, 0.62) if variant == 0 else main, 0.75), "Bottoms": T.call(Color(0.2, 0.2, 0.24) if variant != 1 else second, 0.5),
 				"Shoes": T.call(Color(0.12, 0.1, 0.09), 0.4)}, true)
+		"police":   # Punjab Police: olive shirt, khaki trousers, black boots
+			tint.merge({"Tops": S.call(Color(0.29, 0.33, 0.2), 0.7), "Bottoms": T.call(Color(0.66, 0.58, 0.42), 0.62),
+				"Shoes": T.call(Color(0.07, 0.07, 0.07), 0.3)}, true)
 		"kurta":
 			tint.merge({"Tops": S.call(Color(0.86, 0.82, 0.72) if variant == 0 else main, 0.75), "Bottoms": T.call(Color(0.9, 0.86, 0.76) if variant == 0 else second, 0.7),
 				"Shoes": T.call(Color(0.35, 0.22, 0.12), 0.45)}, true)

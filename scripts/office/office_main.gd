@@ -168,6 +168,7 @@ var desk_list: Array = []
 var my_desk := ""                       # the desk you're sitting at ("" if none)
 var screens := {}                       # meeting room -> {logo: Sprite3D, label: Label3D}: who is sharing there
 var minimap: OfficeMinimap             # the map of your level, bottom right
+var arrested := false                   # the police have you (OfficePolice): your keys and clicks do nothing
 var street: OfficeStreet                # life on the city's streets: real drivers, crashes, fights
 var doors: OfficeDoors                 # real doors on the rooms (Jolt physics)
 var baked_top: Node3D                  # the floors' and walls' baked light seen from above (office_bake.gd)
@@ -1089,6 +1090,7 @@ func _stand_spot(p: Vector2, face: Vector2) -> Vector2:
 
 
 func _act_key() -> void:
+	if arrested: return
 	if OfficeRides.is_heli(my_act): _leave_heli(); return
 	if my_act.begins_with("sit:") or my_act.begins_with("st:") or my_act.begins_with("drive:"): _stand_up(); return
 	if OfficeRides.airborne(my_act): return
@@ -1292,6 +1294,7 @@ func _post(d: Dictionary) -> void:
 # ---------------------------------------------------------------- input and movement
 func _unhandled_input(e: InputEvent) -> void:
 	if my_rig == null: return
+	if arrested: return
 	if e is InputEventKey and e.pressed and not e.echo:
 		var k := (e as InputEventKey).physical_keycode
 		if picker != null and picker.visible:     # the lift / stairs panel: P 3 4 R, or Esc to stay
@@ -1484,6 +1487,7 @@ func _aim(screen: Vector2) -> void:
 ## wall has no free floor at their exact spot, and walking at a blocked point only ends in the wall.
 ## A click on the mini map: walk to that spot on this level (to the nearest free spot by it).
 func _walk_to_map(want: Vector2) -> void:
+	if arrested: return
 	if OfficeRides.airborne(my_act) or my_act.begins_with("drive:"): return
 	if sim.blocked(want, RADIUS) and _free_near(want, room_at(want), false) == Vector2.INF: return
 	if my_act != "": _stand_up()
@@ -1514,6 +1518,7 @@ func _person_at(screen: Vector2) -> int:
 
 
 func _keys() -> Vector2:
+	if arrested: return Vector2.ZERO
 	if _fake_keys != "":     # desktop checks: --keys=w,1.5;d,0.6
 		_fake_t += get_process_delta_time()
 		var acc := 0.0

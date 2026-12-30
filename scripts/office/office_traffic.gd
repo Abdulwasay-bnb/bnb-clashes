@@ -293,6 +293,7 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 	if held_by_car and float(c.speed) < 0.3: c.wait += dt
 	else: c.wait = 0.0
 	if c.wait > 7.0 and pos.distance_to(me) > 70.0: c.ghost = 2.5; c.wait = 0.0   # near you they wait (and honk)
+	if siren and c.wait > 1.5: c.ghost = 2.5; c.wait = 0.0      # on a call: the others make way
 	c.speed = move_toward(float(c.speed), desired, (10.0 if desired < float(c.speed) else 3.0) * dt)
 	var turn := clampf(ang, -1.0, 1.0) * clampf(float(c.speed) / 2.5, 0.25, 1.0) * 2.4 * dt
 	if absf(turn) > absf(ang): turn = ang

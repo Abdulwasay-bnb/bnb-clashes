@@ -176,7 +176,7 @@ func _real_outfit(female: bool, tint: Dictionary, acc: Array, who: String) -> vo
 	if has.has("kameez"): real_wear = "kameez" if female else "kurta"
 	elif kind in ["formal", "ceo"] or (tint.get("Tie") != null and not tint.Tie is String): real_wear = "blouse" if female else "suit"
 	elif has.has("coat"): real_wear = "blouse" if female else "jacket"
-	elif kind in ["smart", "staff", "formal_f"]: real_wear = "blouse" if female else "shirt"
+	elif kind in ["smart", "staff", "formal_f", "police"]: real_wear = "blouse" if female else "shirt"
 	elif female: real_wear = "tee" if absi(pick) % 3 != 0 else "blouse"
 	else: real_wear = ["shirt", "tee", "shirt", "jacket"][absi(pick) % 4]
 	for k in ["Tops", "Bottoms"]:
