@@ -54,21 +54,110 @@ static func apply(top_parent: Node3D, fpp_parent: Node3D) -> bool:
 	return any
 
 
+# ---------------------------------------------------------------- walls
+## Each long side of every wall gets a strip in one texture per level and view (its light, 0.25 m
+## along by ~0.2 m up), laid out the same way when baking and in game (_wall_layout).
+
+const WALL_ATLAS_W := 1024
+const WALL_OUT := 0.02           # the overlay stands this far off the wall (over the skirting)
+const WALL_LOW := 1.35           # the walls seen from above (office_main.gd)
+const CAP := Vector2(1.31, 1.41) # the cap and the cyan line along the top of the low wall: left bright
+
+
+static func wall_path(l: int, view: String) -> String:
+	return LIGHT_DIR + "W%d_%s.png" % [l, view]
+
+
+static func wall_height(l: int, view: String, ceil_y: float) -> float:
+	return WALL_LOW if view == "top" or l in OfficeFloors.OPEN else ceil_y
+
+
+## Faces: {o (start, on the face), t (along it), n (out of it), len, w (texels along), rows, h, ax, ay}.
+static func _wall_layout(l: int, walls: Array, h: float) -> Dictionary:
+	var faces: Array = []
+	var x := 0; var y := 0; var shelf := 0
+	var rows := int(ceil(h / 0.2))
+	for wv in walls:
+		var r: Rect2 = wv
+		if OfficeFloors.level_of(r.get_center().x) != l: continue
+		var sides: Array = []
+		if r.size.x < r.size.y:
+			sides.append([Vector3(r.position.x, 0, r.end.y), Vector3(0, 0, -1), Vector3(-1, 0, 0), r.size.y])
+			sides.append([Vector3(r.end.x, 0, r.position.y), Vector3(0, 0, 1), Vector3(1, 0, 0), r.size.y])
+		else:
+			sides.append([Vector3(r.position.x, 0, r.position.y), Vector3(1, 0, 0), Vector3(0, 0, -1), r.size.x])
+			sides.append([Vector3(r.end.x, 0, r.end.y), Vector3(-1, 0, 0), Vector3(0, 0, 1), r.size.x])
+		for sd in sides:
+			var ln: float = sd[3]
+			if ln < 0.2: continue
+			var w := int(ceil(ln / 0.25))
+			if x + w + 2 > WALL_ATLAS_W: x = 0; y += shelf; shelf = 0
+			faces.append({o = sd[0], t = sd[1], n = sd[2], len = ln, w = w, rows = rows, h = h, ax = x + 1, ay = y + 1})
+			x += w + 2; shelf = maxi(shelf, rows + 2)
+	return {faces = faces, size = Vector2i(WALL_ATLAS_W, maxi(y + shelf, 1))}
+
+
+## The overlay mesh: a quad just off each wall face, its UVs on that face's strip.
+static func _wall_mesh(lay: Dictionary, view: String) -> ArrayMesh:
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var sz: Vector2i = lay.size
+	var bands := [Vector2(0.0, CAP.x)] if view == "top" else [Vector2(0.0, CAP.x), Vector2(CAP.y, 99.0)]
+	for f in lay.faces:
+		var h: float = f.h
+		for b in bands:
+			var y0: float = b.x; var y1: float = minf(b.y, h)
+			if y1 <= y0: continue
+			var o: Vector3 = f.o + f.n * WALL_OUT
+			var t: Vector3 = f.t; var ln: float = f.len
+			var pts := [o + Vector3(0, y0, 0), o + t * ln + Vector3(0, y0, 0), o + t * ln + Vector3(0, y1, 0), o + Vector3(0, y1, 0)]
+			var uv := []
+			for q in [[0.0, y0], [ln, y0], [ln, y1], [0.0, y1]]:
+				var u: float = (float(f.ax) + q[0] / ln * float(f.w)) / sz.x
+				var v: float = (float(f.ay) + (1.0 - q[1] / h) * float(f.rows)) / sz.y
+				uv.append(Vector2(u, v))
+			for idx in [0, 1, 2, 0, 2, 3]:
+				st.set_uv(uv[idx]); st.add_vertex(pts[idx])
+	return st.commit()
+
+
+## Lays the walls' baked light on them (like apply() for the floors). `walls`: the drawn wall rects.
+static func apply_walls(walls: Array, ceil_y: float, top_parent: Node3D, fpp_parent: Node3D) -> void:
+	for l in OfficeFloors.LEVELS:
+		for view in ["top", "fpp"]:
+			var p := wall_path(l, view)
+			if not ResourceLoader.exists(p): continue
+			var tex: Texture2D = load(p)
+			var lay := _wall_layout(l, walls, wall_height(l, view, ceil_y))
+			if lay.faces.is_empty() or Vector2i(tex.get_size()) != lay.size:
+				push_warning("baked wall light %s doesn't fit the walls: re-bake (-- --bake-light)" % p); continue
+			var m := ShaderMaterial.new(); m.shader = _shader(true)
+			m.set_shader_parameter("light", tex)
+			m.render_priority = -2
+			var mi := MeshInstance3D.new(); mi.mesh = _wall_mesh(lay, view); mi.material_override = m
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.name = "BakedWalls%d_%s" % [l, view]
+			(top_parent if view == "top" else fpp_parent).add_child(mi)
+
+
 static var _sh: Shader
+static var _sh_wall: Shader
 ## Darkens the floor under it to the baked light: black, as see-through as the light is bright.
 ## (The multiply blend comes out black in the web renderer: alpha does the same multiply.)
-static func _shader() -> Shader:
-	if _sh == null:
-		_sh = Shader.new()
-		_sh.code = """shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_back, fog_disabled, shadows_disabled;
-uniform sampler2D light : filter_linear_mipmap, repeat_disable;
+static func _shader(wall := false) -> Shader:
+	if wall and _sh_wall != null: return _sh_wall
+	if not wall and _sh != null: return _sh
+	var sh := Shader.new()
+	sh.code = """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, %s, fog_disabled, shadows_disabled;
+uniform sampler2D light : %s, repeat_disable;
 void fragment() {
 	vec3 c = texture(light, UV).rgb;
 	ALBEDO = vec3(0.0);
-	ALPHA = 1.0 - dot(c, vec3(0.299, 0.587, 0.114));
-}"""
-	return _sh
+	ALPHA = %s * (1.0 - dot(c, vec3(0.299, 0.587, 0.114)));
+}""" % (["cull_disabled", "filter_linear", "0.5"] if wall else ["cull_back", "filter_linear_mipmap", "1.0"])
+	if wall: _sh_wall = sh
+	else: _sh = sh
+	return sh
 
 
 # ---------------------------------------------------------------- baking (desktop, once)
@@ -103,6 +192,15 @@ func bake(m: Node) -> void:
 			if l in OfficeFloors.OPEN:     # outdoors there's no ceiling: the same light both ways
 				img.save_png(ProjectSettings.globalize_path(path(l, "fpp")))
 			print("BAKE level %d %s: %d ms" % [l, view, Time.get_ticks_msec() - t1])
+	for l in OfficeFloors.LEVELS:
+		var views := ["top"] if l in OfficeFloors.OPEN else ["top", "fpp"]
+		for view in views:
+			var t1 := Time.get_ticks_msec()
+			var img := _bake_walls(l, view)
+			if img == null: continue
+			img.save_png(ProjectSettings.globalize_path(wall_path(l, view)))
+			if l in OfficeFloors.OPEN: img.save_png(ProjectSettings.globalize_path(wall_path(l, "fpp")))
+			print("BAKE walls %d %s: %d ms" % [l, view, Time.get_ticks_msec() - t1])
 	print("BAKE done in %d s" % ((Time.get_ticks_msec() - t0) / 1000))
 
 
@@ -140,6 +238,13 @@ func _build_shapes() -> void:
 		faces[mask].append_array(mi.global_transform * mi.mesh.get_faces())
 		n += 1
 	shell.visible = was
+	for l in OfficeFloors.LEVELS:        # the floor itself (walls see it below them)
+		var r := area(l)
+		var f := PackedVector3Array()
+		var a := Vector3(r.position.x, 0.0, r.position.y); var b := Vector3(r.end.x, 0.0, r.position.y)
+		var c := Vector3(r.end.x, 0.0, r.end.y); var d := Vector3(r.position.x, 0.0, r.end.y)
+		f.append_array([a, b, c, a, c, d])
+		faces[MASK_TOP].append_array(f)
 	for mask in faces:
 		var f: PackedVector3Array = faces[mask]
 		if f.is_empty(): continue
@@ -256,3 +361,85 @@ static func _blur(src: PackedColorArray, w: int, h: int) -> PackedColorArray:
 					s += src[jj * w + ii] * wt; n += wt
 			out[j * w + i] = s / n
 	return out
+
+
+## Light on each wall face: sky (from above, as far as the walls, furniture and ceiling let it in) and
+## light back off the floor and the walls around, less of it close to something; plus the lamps.
+func _bake_walls(l: int, view: String) -> Image:
+	var h := wall_height(l, view, main.FPP_CEIL)
+	var lay := _wall_layout(l, main.wall_rects, h)
+	if lay.faces.is_empty(): return null
+	_q.collision_mask = MASK_TOP if view == "top" else MASK_TOP | MASK_FPP
+	var lamps: Array = []
+	for om in main.floors.lights.get(l, []):
+		var o := om as OmniLight3D
+		lamps.append([o.global_position, o.omni_range, o.light_energy, o.light_color])
+	var sz: Vector2i = lay.size
+	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGB8)
+	img.fill(Color.WHITE)
+	var rng := RandomNumberGenerator.new(); rng.seed = 99 + l
+	var all: Array = []      # [face, PackedFloat32Array of luminance, rows x w]
+	var lums := PackedFloat32Array()
+	for f in lay.faces:
+		var w: int = f.w; var rows: int = f.rows
+		var n: Vector3 = f.n; var t: Vector3 = f.t
+		var vals := PackedFloat32Array(); vals.resize(w * rows)
+		for j in rows:
+			var y := (float(j) + 0.5) / rows * h
+			for i in w:
+				var p: Vector3 = f.o + t * ((float(i) + 0.5) / w * f.len) + Vector3(0, y, 0) + n * 0.03
+				var rot := rng.randf() * TAU
+				var cs := cos(rot); var sn := sin(rot)
+				var e := 0.0
+				for d in _dirs:
+					# the hemisphere turned to face out of the wall: d.y (up in the floor's frame) along n
+					var a := d.x * cs - d.z * sn; var b := d.x * sn + d.z * cs
+					var dir: Vector3 = n * d.y + t * a + Vector3(0, b, 0)
+					_q.from = p; _q.to = p + dir * 40.0
+					var hit := _space.intersect_ray(_q)
+					if hit.is_empty(): e += 1.0 if dir.y > 0.0 else 0.4
+					else: e += 0.38 * clampf(p.distance_to(hit.position) / 2.6, 0.0, 1.0)
+				e /= RAYS
+				for lp in lamps:
+					var lpos: Vector3 = lp[0]
+					var to := lpos - p
+					var dd := to.length()
+					if dd > float(lp[1]) or dd < 0.01: continue
+					var ct := to.dot(n) / dd
+					if ct <= 0.0: continue
+					_q.from = p; _q.to = lpos.lerp(p, 0.04)
+					if not _space.intersect_ray(_q).is_empty(): continue
+					var fall := pow(clampf(1.0 - pow(dd / float(lp[1]), 4.0), 0.0, 1.0), 2.0)
+					e += LAMP_K * float(lp[2]) * ct * fall / (dd * dd + 1.0) * lp[3].get_luminance()
+				vals[j * w + i] = e
+		# soften the noise along the face
+		var sm := vals.duplicate()
+		for j in rows:
+			for i in w:
+				var s := 0.0; var c := 0.0
+				for dj in range(-1, 2):
+					for di in range(-1, 2):
+						var ii := i + di; var jj := j + dj
+						if ii < 0 or jj < 0 or ii >= w or jj >= rows: continue
+						var wt := 2.0 if di == 0 and dj == 0 else 1.0
+						s += vals[jj * w + ii] * wt; c += wt
+				sm[j * w + i] = s / c
+				lums.append(sm[j * w + i])
+		all.append([f, sm])
+	lums.sort()
+	var ref := maxf(lums[int(lums.size() * 0.9)], 0.001)
+	for it in all:
+		var f: Dictionary = it[0]; var sm: PackedFloat32Array = it[1]
+		var w: int = f.w; var rows: int = f.rows
+		for j in rows:
+			for i in w:
+				var v := clampf(sm[j * w + i] / ref, FLOOR_MIN + 0.1, 1.0)
+				# image rows run top down: row 0 of the strip is the top of the wall
+				img.set_pixel(f.ax + i, f.ay + (rows - 1 - j), Color(v, v, v))
+		# a border copied from the edge (no bleed from the next strip when filtering)
+		for j in range(-1, rows + 1):
+			for i in range(-1, w + 1):
+				if i >= 0 and i < w and j >= 0 and j < rows: continue
+				var ci := clampi(i, 0, w - 1); var cj := clampi(j, 0, rows - 1)
+				img.set_pixel(f.ax + i, f.ay + j, img.get_pixel(f.ax + ci, f.ay + cj))
+	return img

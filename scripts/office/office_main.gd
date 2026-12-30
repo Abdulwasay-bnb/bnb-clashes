@@ -169,7 +169,8 @@ var my_desk := ""                       # the desk you're sitting at ("" if none
 var screens := {}                       # meeting room -> {logo: Sprite3D, label: Label3D}: who is sharing there
 var minimap: OfficeMinimap             # the map of your level, bottom right
 var doors: OfficeDoors                 # real doors on the rooms (Jolt physics)
-var baked_top: Node3D                  # the floors' baked light seen from above (office_bake.gd)
+var baked_top: Node3D                  # the floors' and walls' baked light seen from above (office_bake.gd)
+var wall_rects: Array = []             # the walls drawn (their baked light is laid out from these)
 var floors: OfficeFloors                # the levels: lifts, stairs, rooftop, parking
 var rides: OfficeRides                  # driving the parked cars and bikes, the rooftop parachute jump
 var level := 4                          # the level you're on
@@ -518,6 +519,8 @@ func _build_world() -> void:
 		if room_signs.has(rid): (room_signs[rid] as Node3D).visible = false
 	# baked light on the floors (office_bake.gd); the quick fake shadows if it hasn't been baked
 	baked_top = Node3D.new(); baked_top.name = "BakedTop"; baked_top.visible = not fpp; world.add_child(baked_top)
+	wall_rects = drawn_walls
+	if not OS.get_cmdline_user_args().has("--bake-light"): OfficeBake.apply_walls(drawn_walls, FPP_CEIL, baked_top, fpp_shell)
 	if OS.get_cmdline_user_args().has("--bake-light") or not OfficeBake.apply(baked_top, fpp_shell):
 		OfficeLook.wall_shadows(world, drawn_walls)
 		OfficeLook.furniture_shadows(world, [fpp_shell, baked_top])
