@@ -139,6 +139,42 @@ static func apply_walls(walls: Array, ceil_y: float, top_parent: Node3D, fpp_par
 			(top_parent if view == "top" else fpp_parent).add_child(mi)
 
 
+## The ceilings' baked light (first person), just under each indoor ceiling. False if not baked.
+static func apply_ceilings(ceil_y: float, parent: Node3D) -> bool:
+	var any := false
+	for l in OfficeFloors.LEVELS:
+		var p := path(l, "ceil")
+		if l in OfficeFloors.OPEN or not ResourceLoader.exists(p): continue
+		var sh := Shader.new(); sh.code = CEIL_SHADER
+		var m := ShaderMaterial.new(); m.shader = sh
+		var r := area(l)
+		m.set_shader_parameter("light", load(p))
+		m.set_shader_parameter("area", Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
+		m.render_priority = -2
+		var mi := MeshInstance3D.new()
+		var pm := PlaneMesh.new(); pm.size = r.size
+		mi.mesh = pm; mi.material_override = m
+		mi.position = Vector3(r.get_center().x, ceil_y - 0.006, r.get_center().y)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.name = "BakedCeiling%d" % l
+		parent.add_child(mi)
+		any = true
+	return any
+
+
+const CEIL_SHADER := """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, fog_disabled, shadows_disabled;
+uniform sampler2D light : filter_linear, repeat_disable;
+uniform vec4 area;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec3 c = texture(light, (wp.xz - area.xy) / area.zw).rgb;
+	ALBEDO = vec3(0.0);
+	ALPHA = 0.75 * (1.0 - dot(c, vec3(0.299, 0.587, 0.114)));
+}"""
+
+
 static var _sh: Shader
 static var _sh_wall: Shader
 ## Darkens the floor under it to the baked light: black, as see-through as the light is bright.
@@ -192,6 +228,10 @@ func bake(m: Node) -> void:
 			if l in OfficeFloors.OPEN:     # outdoors there's no ceiling: the same light both ways
 				img.save_png(ProjectSettings.globalize_path(path(l, "fpp")))
 			print("BAKE level %d %s: %d ms" % [l, view, Time.get_ticks_msec() - t1])
+			if view == "fpp":          # the ceiling over it, lit by what comes back off that floor
+				var t2 := Time.get_ticks_msec()
+				_bake_level(l, "ceil", img).save_png(ProjectSettings.globalize_path(path(l, "ceil")))
+				print("BAKE ceiling %d: %d ms" % [l, Time.get_ticks_msec() - t2])
 	for l in OfficeFloors.LEVELS:
 		var views := ["top"] if l in OfficeFloors.OPEN else ["top", "fpp"]
 		for view in views:
@@ -273,10 +313,12 @@ static func _see_through(_self, mi: MeshInstance3D) -> bool:
 	return false
 
 
-func _bake_level(l: int, view: String) -> Image:
+func _bake_level(l: int, view: String, below: Image = null) -> Image:
 	var r := area(l)
 	var w := int(r.size.x / TEXEL); var h := int(r.size.y / TEXEL)
 	var mask := MASK_TOP if view == "top" else MASK_TOP | MASK_FPP
+	var is_ceil := view == "ceil"
+	var cy: float = main.FPP_CEIL - 0.03
 	_q.collision_mask = mask
 	var hole := OfficeFloors.stair_hole(l)
 	var lamps: Array = []
@@ -294,22 +336,30 @@ func _bake_level(l: int, view: String) -> Image:
 			var k := j * w + i
 			if hole.has_area() and hole.grow(0.3).has_point(Vector2(x, z)):
 				skip[k] = 1; continue
-			var p := Vector3(x, 0.06, z)
+			var p := Vector3(x, cy if is_ceil else 0.06, z)
 			# sky: what share of it this spot sees; light off walls and ceiling for the rest,
 			# less of it the closer they are (the dark under a desk, along the foot of a wall)
 			var rot := rng.randf() * TAU
 			var cs := cos(rot); var sn := sin(rot)
 			var e := 0.0
 			for d in _dirs:
-				var dir := Vector3(d.x * cs - d.z * sn, d.y, d.x * sn + d.z * cs)
+				var dir := Vector3(d.x * cs - d.z * sn, -d.y if is_ceil else d.y, d.x * sn + d.z * cs)
 				_q.from = p; _q.to = p + dir * 40.0
 				var hit := _space.intersect_ray(_q)
 				if hit.is_empty(): e += 1.0
+				elif is_ceil:
+					var hp: Vector3 = hit.position
+					var near := clampf(p.distance_to(hp) / 2.6, 0.0, 1.0)
+					if hp.y < 0.1:     # the floor: as bright as its own baked light there
+						var fi := clampi(int((hp.x - r.position.x) / TEXEL), 0, w - 1)
+						var fj := clampi(int((hp.z - r.position.y) / TEXEL), 0, h - 1)
+						e += below.get_pixel(fi, fj).get_luminance() * near
+					else: e += 0.45 * near
 				else: e += 0.38 * clampf(p.distance_to(hit.position) / 2.6, 0.0, 1.0)
 			e /= RAYS
 			var c := Color(e, e, e)
-			# the room lamps, with their shadows
-			for lp in lamps:
+			# the room lamps, with their shadows (not on the ceiling: they shine down from it)
+			for lp in (lamps if not is_ceil else []):
 				var lpos: Vector3 = lp[0]
 				var d := lpos.distance_to(p)
 				if d > float(lp[1]): continue

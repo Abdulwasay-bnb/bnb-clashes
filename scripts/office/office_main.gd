@@ -527,7 +527,8 @@ func _build_world() -> void:
 	if OS.get_cmdline_user_args().has("--bake-light") or not OfficeBake.apply(baked_top, fpp_shell):
 		OfficeLook.wall_shadows(world, drawn_walls)
 		OfficeLook.furniture_shadows(world, [fpp_shell, baked_top])
-	OfficeLook.ceiling_shadows(fpp_shell, drawn_walls, FPP_CEIL - 0.004)
+	if OS.get_cmdline_user_args().has("--bake-light") or not OfficeBake.apply_ceilings(FPP_CEIL, fpp_shell):
+		OfficeLook.ceiling_shadows(fpp_shell, drawn_walls, FPP_CEIL - 0.004)
 	OfficeLook.polish_floors(mg._tex_cache)
 	OfficeLook.skirting(world, drawn_walls)
 	# the hearing circle round you: people inside it hear you
