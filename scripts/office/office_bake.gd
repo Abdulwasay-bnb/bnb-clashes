@@ -15,6 +15,7 @@ const TEXEL := 0.25            # metres per pixel
 const RAYS := 48               # sky rays per pixel
 const LAMP_K := 7.0            # how bright a lamp's pool is against open sky
 const FLOOR_MIN := 0.32        # the darkest a corner gets
+const GROUND_TOP := 0.6        # outdoors, ground raised up to this (pavements, lawns) is baked on its top
 const MASK_TOP := 1
 const MASK_FPP := 2
 
@@ -337,6 +338,11 @@ func _bake_level(l: int, view: String, below: Image = null) -> Image:
 			if hole.has_area() and hole.grow(0.3).has_point(Vector2(x, z)):
 				skip[k] = 1; continue
 			var p := Vector3(x, cy if is_ceil else 0.06, z)
+			if l in OfficeFloors.OPEN and not is_ceil:     # outdoors: on top of a pavement, a lawn, a kerb
+				_q.from = Vector3(x, 2.5, z); _q.to = Vector3(x, -0.05, z)
+				var g := _space.intersect_ray(_q)
+				if not g.is_empty() and g.position.y > 0.04 and g.position.y < GROUND_TOP and g.normal.y > 0.9:
+					p.y = g.position.y + 0.06
 			# sky: what share of it this spot sees; light off walls and ceiling for the rest,
 			# less of it the closer they are (the dark under a desk, along the foot of a wall)
 			var rot := rng.randf() * TAU
@@ -506,6 +512,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_back, fog_disabled, shad
 uniform sampler2D light : filter_linear, repeat_disable;
 uniform vec4 area;          // the level's floor: x, z, width, depth
 uniform float strength = 0.7;
+uniform bool ground = false;   // raised ground outdoors: its top takes the map in full, like the floor
 varying vec3 wp;
 varying vec3 wn;
 void vertex() {
@@ -521,6 +528,7 @@ void fragment() {
 	dark *= 1.0 - 0.85 * clamp(wn.y, 0.0, 1.0);
 	ALBEDO = vec3(0.0);
 	ALPHA = strength * clamp(dark, 0.0, 1.0);
+	if (ground && wn.y > 0.7) { ALPHA = 1.0 - l; }
 }"""
 
 static var _furn: Dictionary = {}      # level -> [ShaderMaterial, top texture, fpp texture]
@@ -536,7 +544,9 @@ static func apply_furniture(main: Node, fpp: bool) -> int:
 		m.set_shader_parameter("area", Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
 		var top: Texture2D = load(path(l, "top"))
 		var fp: Texture2D = load(path(l, "fpp")) if ResourceLoader.exists(path(l, "fpp")) else top
-		_furn[l] = [m, top, fp]
+		var gm := m.duplicate() as ShaderMaterial
+		gm.set_shader_parameter("ground", true)
+		_furn[l] = [m, top, fp, gm]
 	if _furn.is_empty(): return 0
 	set_view(fpp)
 	var world: Node3D = main.world
@@ -550,6 +560,12 @@ static func apply_furniture(main: Node, fpp: bool) -> int:
 		if shell.is_ancestor_of(mi) or mi.name.begins_with("Baked"): continue
 		if wall_m != null and mi.material_override == wall_m: continue
 		var bb: AABB = mi.global_transform * mi.get_aabb()
+		var gc := bb.get_center()
+		var gl := OfficeFloors.level_of(gc.x)
+		if gl in OfficeFloors.OPEN and _furn.has(gl) and bb.end.y < GROUND_TOP and bb.end.y > 0.04 and maxf(bb.size.x, bb.size.z) > 1.5 \
+				and area(gl).grow(1.0).has_point(Vector2(gc.x, gc.z)) and not _see_through(null, mi):
+			mi.material_overlay = _furn[gl][3]; n += 1      # raised ground outdoors
+			continue
 		if bb.size.y < 0.05 or bb.position.y > 2.4: continue          # flat, or up on the ceiling
 		if bb.size.x > 7.0 or bb.size.z > 7.0: continue                 # floors and big shells
 		if bb.size.x < 0.5 and bb.size.z > 2.0 or bb.size.z < 0.5 and bb.size.x > 2.0: continue   # walls (baked on their own)
@@ -566,4 +582,5 @@ static func apply_furniture(main: Node, fpp: bool) -> int:
 ## The view from above and first person have their own floor light: furniture follows it.
 static func set_view(fpp: bool) -> void:
 	for l in _furn:
-		(_furn[l][0] as ShaderMaterial).set_shader_parameter("light", _furn[l][2] if fpp else _furn[l][1])
+		for k in [0, 3]:
+			(_furn[l][k] as ShaderMaterial).set_shader_parameter("light", _furn[l][2] if fpp else _furn[l][1])
