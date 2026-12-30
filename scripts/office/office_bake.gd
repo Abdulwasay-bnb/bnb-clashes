@@ -242,6 +242,7 @@ func bake(m: Node) -> void:
 			img.save_png(ProjectSettings.globalize_path(wall_path(l, view)))
 			if l in OfficeFloors.OPEN: img.save_png(ProjectSettings.globalize_path(wall_path(l, "fpp")))
 			print("BAKE walls %d %s: %d ms" % [l, view, Time.get_ticks_msec() - t1])
+	if not OS.get_cmdline_user_args().has("--no-city"): await _bake_city()
 	print("BAKE done in %d s" % ((Time.get_ticks_msec() - t0) / 1000))
 
 
@@ -584,3 +585,111 @@ static func set_view(fpp: bool) -> void:
 	for l in _furn:
 		for k in [0, 3]:
 			(_furn[l][k] as ShaderMaterial).set_shader_parameter("light", _furn[l][2] if fpp else _furn[l][1])
+
+
+# ---------------------------------------------------------------- the city streets
+## The streets round the parking (office_city.gd): 1 m a pixel out to CITY_R, sky only (what the
+## houses, shops and trees leave of it). City ground lies just under the parking's floor, so one
+## overlay a few millimetres over the streets darkens them and the parking's floor hides it there.
+
+const CITY_R := 400.0
+const CITY_TEXEL := 1.0
+const CITY_RAYS := 32
+const MASK_CITY := 4
+
+
+static func city_area() -> Rect2:
+	var ox := float(OfficeFloors.X[0])
+	return Rect2(ox - CITY_R, -CITY_R, CITY_R * 2.0, CITY_R * 2.0)
+
+
+static func apply_city(city) -> void:
+	var p := LIGHT_DIR + "city.png"
+	if city == null or city.root == null or not ResourceLoader.exists(p): return
+	var r := city_area()
+	var m := ShaderMaterial.new(); m.shader = Shader.new(); m.shader.code = CEIL_SHADER.replace("0.75 *", "0.85 *").replace("cull_disabled", "cull_back")
+	m.set_shader_parameter("light", load(p))
+	m.set_shader_parameter("area", Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
+	m.render_priority = -2
+	var mi := MeshInstance3D.new()
+	var pm := PlaneMesh.new(); pm.size = r.size
+	mi.mesh = pm; mi.material_override = m
+	mi.position = Vector3(r.get_center().x, -0.006, r.get_center().y)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.name = "BakedCity"
+	(city.root as Node3D).add_child(mi)
+
+
+func _bake_city() -> void:
+	var city = main.city
+	if city == null or city.data.is_empty(): return
+	var t0 := Time.get_ticks_msec()
+	# build every chunk near the parking, then make its buildings and tree crowns solid
+	var reach := CITY_R + OfficeCity.CHUNK
+	for k in city.chunks:
+		var kk: Vector2i = k
+		var c := (Vector2(kk) + Vector2(0.5, 0.5)) * OfficeCity.CHUNK
+		if c.length() < reach and not city.built.has(kk): city._build(kk)
+	var f := PackedVector3Array()
+	for node in (city.root as Node3D).find_children("*", "", true, false):
+		if node is MeshInstance3D:
+			var mi := node as MeshInstance3D
+			if mi.material_override != city.bld_m or mi.mesh == null: continue
+			f.append_array(mi.global_transform * mi.mesh.get_faces())
+		elif node is MultiMeshInstance3D:
+			var mm: MultiMesh = (node as MultiMeshInstance3D).multimesh
+			if mm == null or mm.mesh != city.crown_mesh: continue
+			var faces: PackedVector3Array = mm.mesh.get_faces()
+			var base: Transform3D = (node as Node3D).global_transform
+			for i in mm.instance_count:
+				f.append_array(base * mm.get_instance_transform(i) * faces)
+	var sh := ConcavePolygonShape3D.new(); sh.set_faces(f); sh.backface_collision = true
+	var body := StaticBody3D.new(); body.collision_layer = MASK_CITY; body.collision_mask = 0
+	var cs := CollisionShape3D.new(); cs.shape = sh
+	body.add_child(cs); (main.world as Node3D).add_child(body)
+	print("BAKE city occluders: %d triangles" % (f.size() / 3))
+	for i in 3: await main.get_tree().physics_frame
+	_q.collision_mask = MASK_CITY | MASK_TOP
+	var r := city_area()
+	var w := int(r.size.x / CITY_TEXEL); var h := int(r.size.y / CITY_TEXEL)
+	var park := area(0)
+	var dirs: Array[Vector3] = []
+	for i in CITY_RAYS:
+		var u := (float(i) + 0.5) / CITY_RAYS
+		var rr := sqrt(u); var phi := TAU * _radical(i)
+		dirs.append(Vector3(rr * cos(phi), sqrt(1.0 - u), rr * sin(phi)))
+	var rng := RandomNumberGenerator.new(); rng.seed = 2026
+	var vals := PackedFloat32Array(); vals.resize(w * h)
+	for j in h:
+		for i in w:
+			var x := r.position.x + (i + 0.5) * CITY_TEXEL
+			var z := r.position.y + (j + 0.5) * CITY_TEXEL
+			if park.grow(-0.5).has_point(Vector2(x, z)): vals[j * w + i] = -1.0; continue
+			var p := Vector3(x, 0.05, z)
+			var rot := rng.randf() * TAU
+			var cs2 := cos(rot); var sn := sin(rot)
+			var e := 0.0
+			for d in dirs:
+				var dir := Vector3(d.x * cs2 - d.z * sn, d.y, d.x * sn + d.z * cs2)
+				_q.from = p; _q.to = p + dir * 80.0
+				var hit := _space.intersect_ray(_q)
+				if hit.is_empty(): e += 1.0
+				else: e += 0.4 * clampf(p.distance_to(hit.position) / 6.0, 0.0, 1.0)
+			vals[j * w + i] = e / CITY_RAYS
+		if j % 100 == 0: print("BAKE city row %d / %d" % [j, h])
+	var img := Image.create(w, h, true, Image.FORMAT_RGB8)
+	for j in h:
+		for i in w:
+			var k := j * w + i
+			if vals[k] < 0.0: img.set_pixel(i, j, Color.WHITE); continue
+			var s := 0.0; var n := 0.0
+			for dj in range(-1, 2):
+				for di in range(-1, 2):
+					var ii := i + di; var jj := j + dj
+					if ii < 0 or jj < 0 or ii >= w or jj >= h or vals[jj * w + ii] < 0.0: continue
+					var wt := 2.0 if di == 0 and dj == 0 else 1.0
+					s += vals[jj * w + ii] * wt; n += wt
+			var v := clampf((s / n) / 0.92, FLOOR_MIN + 0.08, 1.0)
+			img.set_pixel(i, j, Color(v, v, v))
+	img.save_png(ProjectSettings.globalize_path(LIGHT_DIR + "city.png"))
+	print("BAKE city: %d s" % ((Time.get_ticks_msec() - t0) / 1000))
