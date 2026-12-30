@@ -220,6 +220,10 @@ func bake(m: Node) -> void:
 		var v := _radical(i)
 		var r := sqrt(u); var phi := TAU * v
 		_dirs.append(Vector3(r * cos(phi), sqrt(1.0 - u), r * sin(phi)))
+	if OS.get_cmdline_user_args().has("--far-only"):      # just the far city map
+		await _bake_city_far()
+		print("BAKE done in %d s" % ((Time.get_ticks_msec() - t0) / 1000))
+		return
 	for l in OfficeFloors.LEVELS:
 		var views := ["top"] if l in OfficeFloors.OPEN else ["top", "fpp"]
 		for view in views:
@@ -243,7 +247,7 @@ func bake(m: Node) -> void:
 			if l in OfficeFloors.OPEN: img.save_png(ProjectSettings.globalize_path(wall_path(l, "fpp")))
 			print("BAKE walls %d %s: %d ms" % [l, view, Time.get_ticks_msec() - t1])
 	if not OS.get_cmdline_user_args().has("--no-city"):
-		if not OS.get_cmdline_user_args().has("--far-only"): await _bake_city()
+		await _bake_city()
 		await _bake_city_far()
 	print("BAKE done in %d s" % ((Time.get_ticks_msec() - t0) / 1000))
 
@@ -799,7 +803,7 @@ func _bake_city_far() -> void:
 						_q.from = p; _q.to = p + dir * 80.0
 						var hit := _space.intersect_ray(_q)
 						if hit.is_empty(): e += 1.0
-						else: e += 0.22 * clampf(p.distance_to(hit.position) / 16.0, 0.0, 1.0)
+						else: e += 0.12 * clampf(p.distance_to(hit.position) / 28.0, 0.0, 1.0)
 					vals[j * w + i] = e / FAR_RAYS
 			body.queue_free()
 			for k in 2: await main.get_tree().physics_frame
@@ -810,13 +814,13 @@ func _bake_city_far() -> void:
 			var k := j * w + i
 			if vals[k] < 0.0: img.set_pixel(i, j, Color.WHITE); continue
 			var s := 0.0; var n := 0.0
-			for dj in range(-1, 2):
-				for di in range(-1, 2):
+			for dj in range(-2, 3):
+				for di in range(-2, 3):
 					var ii := i + di; var jj := j + dj
 					if ii < 0 or jj < 0 or ii >= w or jj >= h or vals[jj * w + ii] < 0.0: continue
 					var wt := 2.0 if di == 0 and dj == 0 else 1.0
 					s += vals[jj * w + ii] * wt; n += wt
-			var v := clampf(pow((s / n) / 0.92, 1.6), 0.3, 1.0)
+			var v := clampf(pow((s / n) / 0.92, 2.2), 0.22, 1.0)
 			img.set_pixel(i, j, Color(v, v, v))
 	img.save_png(ProjectSettings.globalize_path(LIGHT_DIR + "city_far.png"))
 	print("BAKE city far: %d s" % ((Time.get_ticks_msec() - t0) / 1000))
