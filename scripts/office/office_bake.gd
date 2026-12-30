@@ -154,7 +154,7 @@ void fragment() {
 	vec3 c = texture(light, UV).rgb;
 	ALBEDO = vec3(0.0);
 	ALPHA = %s * (1.0 - dot(c, vec3(0.299, 0.587, 0.114)));
-}""" % (["cull_disabled", "filter_linear", "0.5"] if wall else ["cull_back", "filter_linear_mipmap", "1.0"])
+}""" % (["cull_disabled", "filter_linear", "0.3"] if wall else ["cull_back", "filter_linear_mipmap", "1.0"])
 	if wall: _sh_wall = sh
 	else: _sh = sh
 	return sh
@@ -226,7 +226,7 @@ func _build_shapes() -> void:
 		var mi := node as MeshInstance3D
 		if mi.mesh == null or not mi.is_visible_in_tree(): continue
 		if mi.mesh is PlaneMesh or mi.mesh is QuadMesh or mi.has_meta("floor"): continue
-		if _moves(mi) or _see_through(mi): continue
+		if _moves(mi) or _see_through(null, mi): continue
 		var bb: AABB = mi.global_transform * mi.get_aabb()
 		if bb.size.y < 0.03: continue        # flat: rugs, floors, signs on the floor
 		var c := Vector2(bb.get_center().x, bb.get_center().z)
@@ -263,7 +263,7 @@ func _moves(n: Node) -> bool:
 	return false
 
 
-func _see_through(mi: MeshInstance3D) -> bool:
+static func _see_through(_self, mi: MeshInstance3D) -> bool:
 	var m := mi.material_override
 	if m == null and mi.mesh.get_surface_count() > 0: m = mi.get_active_material(0)
 	if m is ShaderMaterial: return true
@@ -443,3 +443,77 @@ func _bake_walls(l: int, view: String) -> Image:
 				var ci := clampi(i, 0, w - 1); var cj := clampi(j, 0, rows - 1)
 				img.set_pixel(f.ax + i, f.ay + j, img.get_pixel(f.ax + ci, f.ay + cj))
 	return img
+
+
+# ---------------------------------------------------------------- furniture
+## Furniture is built from models when the office loads, so it has no texture of its own to bake into.
+## Instead each piece gets a see-through second coat (material_overlay) that reads the floor's baked
+## light where it stands: darker in a dark corner or tucked under a desk, darker low down and on its
+## undersides (the light off the floor doesn't reach there), hardly at all on tops facing up.
+
+const FURN_SHADER := """shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back, fog_disabled, shadows_disabled;
+uniform sampler2D light : filter_linear, repeat_disable;
+uniform vec4 area;          // the level's floor: x, z, width, depth
+uniform float strength = 0.7;
+varying vec3 wp;
+varying vec3 wn;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	vec2 uv = (wp.xz - area.xy) / area.zw;
+	float l = dot(texture(light, uv).rgb, vec3(0.299, 0.587, 0.114));
+	float low = 1.0 - clamp(wp.y / 1.5, 0.0, 1.0);
+	float dark = (1.0 - l) * (0.35 + 0.65 * low);
+	dark += 0.3 * clamp(-wn.y, 0.0, 1.0) + 0.12 * low;
+	dark *= 1.0 - 0.85 * clamp(wn.y, 0.0, 1.0);
+	ALBEDO = vec3(0.0);
+	ALPHA = strength * clamp(dark, 0.0, 1.0);
+}"""
+
+static var _furn: Dictionary = {}      # level -> [ShaderMaterial, top texture, fpp texture]
+
+
+static func apply_furniture(main: Node, fpp: bool) -> int:
+	_furn.clear()
+	var sh := Shader.new(); sh.code = FURN_SHADER
+	for l in OfficeFloors.LEVELS:
+		if not ResourceLoader.exists(path(l, "top")): continue
+		var m := ShaderMaterial.new(); m.shader = sh
+		var r := area(l)
+		m.set_shader_parameter("area", Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
+		var top: Texture2D = load(path(l, "top"))
+		var fp: Texture2D = load(path(l, "fpp")) if ResourceLoader.exists(path(l, "fpp")) else top
+		_furn[l] = [m, top, fp]
+	if _furn.is_empty(): return 0
+	set_view(fpp)
+	var world: Node3D = main.world
+	var shell: Node3D = main.fpp_shell
+	var wall_m: Material = main.wall_rects_material if "wall_rects_material" in main else null
+	var n := 0
+	for node in world.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or mi.material_overlay != null: continue
+		if mi.mesh is PlaneMesh or mi.mesh is QuadMesh or mi.has_meta("floor"): continue
+		if shell.is_ancestor_of(mi) or mi.name.begins_with("Baked"): continue
+		if wall_m != null and mi.material_override == wall_m: continue
+		var bb: AABB = mi.global_transform * mi.get_aabb()
+		if bb.size.y < 0.05 or bb.position.y > 2.4: continue          # flat, or up on the ceiling
+		if bb.size.x > 7.0 or bb.size.z > 7.0: continue                 # floors and big shells
+		if bb.size.x < 0.5 and bb.size.z > 2.0 or bb.size.z < 0.5 and bb.size.x > 2.0: continue   # walls (baked on their own)
+		var c := bb.get_center()
+		var l := OfficeFloors.level_of(c.x)
+		if not _furn.has(l) or not area(l).has_point(Vector2(c.x, c.z)): continue
+		if _see_through(null, mi): continue
+		mi.material_overlay = _furn[l][0]
+		n += 1
+	print("BAKE furniture overlays: ", n)
+	return n
+
+
+## The view from above and first person have their own floor light: furniture follows it.
+static func set_view(fpp: bool) -> void:
+	for l in _furn:
+		(_furn[l][0] as ShaderMaterial).set_shader_parameter("light", _furn[l][2] if fpp else _furn[l][1])

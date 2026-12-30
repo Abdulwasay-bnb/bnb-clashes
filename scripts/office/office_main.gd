@@ -170,6 +170,7 @@ var screens := {}                       # meeting room -> {logo: Sprite3D, label
 var minimap: OfficeMinimap             # the map of your level, bottom right
 var doors: OfficeDoors                 # real doors on the rooms (Jolt physics)
 var baked_top: Node3D                  # the floors' and walls' baked light seen from above (office_bake.gd)
+var wall_rects_material: Material      # the walls' material (the furniture's baked light skips them)
 var wall_rects: Array = []             # the walls drawn (their baked light is laid out from these)
 var floors: OfficeFloors                # the levels: lifts, stairs, rooftop, parking
 var rides: OfficeRides                  # driving the parked cars and bikes, the rooftop parachute jump
@@ -462,6 +463,7 @@ func _build_world() -> void:
 		if not rm.get("open", false) and not rm.get("wash", false) and not String(rm.id).begins_with("lobby") and not String(rm.id).begins_with("pray"):
 			floors.light(V(c, 3.2), 13.0, 0.8, ROOM_LIGHT.get(rm.id, Color(1.0, 0.95, 0.88)))
 	var wall_m := OfficeLook.wall_material()
+	wall_rects_material = wall_m
 	var drawn_walls: Array = []      # for the contact shadows along their foot
 	fpp_shell = Node3D.new(); fpp_shell.visible = fpp; world.add_child(fpp_shell)
 	var top_m := mg._mat(BRAND, 0.5, 0.9)
@@ -521,6 +523,7 @@ func _build_world() -> void:
 	baked_top = Node3D.new(); baked_top.name = "BakedTop"; baked_top.visible = not fpp; world.add_child(baked_top)
 	wall_rects = drawn_walls
 	if not OS.get_cmdline_user_args().has("--bake-light"): OfficeBake.apply_walls(drawn_walls, FPP_CEIL, baked_top, fpp_shell)
+	if not OS.get_cmdline_user_args().has("--bake-light") and not OS.get_cmdline_user_args().has("--no-furn-light"): OfficeBake.apply_furniture(self, fpp)
 	if OS.get_cmdline_user_args().has("--bake-light") or not OfficeBake.apply(baked_top, fpp_shell):
 		OfficeLook.wall_shadows(world, drawn_walls)
 		OfficeLook.furniture_shadows(world, [fpp_shell, baked_top])
@@ -1345,6 +1348,7 @@ func _set_view(on: bool) -> void:
 	if cam.has_node("Dust"): cam.get_node("Dust").visible = fpp
 	if doors != null: doors.set_view(fpp)
 	if baked_top != null: baked_top.visible = not fpp
+	OfficeBake.set_view(fpp)
 	if fpp:
 		look_yaw = atan2(-my_dir.x, -my_dir.y) if my_dir != Vector2.ZERO else 0.0
 		look_pitch = -0.12; cam.fov = FPP_FOV; cam.near = 0.05
