@@ -607,7 +607,7 @@ static func apply_city(city) -> void:
 	var p := LIGHT_DIR + "city.png"
 	if city == null or city.root == null or not ResourceLoader.exists(p): return
 	var r := city_area()
-	var m := ShaderMaterial.new(); m.shader = Shader.new(); m.shader.code = CEIL_SHADER.replace("0.75 *", "0.85 *").replace("cull_disabled", "cull_back")
+	var m := ShaderMaterial.new(); m.shader = Shader.new(); m.shader.code = CEIL_SHADER.replace("0.75 *", "1.0 *").replace("cull_disabled", "cull_back")
 	m.set_shader_parameter("light", load(p))
 	m.set_shader_parameter("area", Vector4(r.position.x, r.position.y, r.size.x, r.size.y))
 	m.render_priority = -2
@@ -674,7 +674,7 @@ func _bake_city() -> void:
 				_q.from = p; _q.to = p + dir * 80.0
 				var hit := _space.intersect_ray(_q)
 				if hit.is_empty(): e += 1.0
-				else: e += 0.4 * clampf(p.distance_to(hit.position) / 6.0, 0.0, 1.0)
+				else: e += 0.22 * clampf(p.distance_to(hit.position) / 16.0, 0.0, 1.0)
 			vals[j * w + i] = e / CITY_RAYS
 		if j % 100 == 0: print("BAKE city row %d / %d" % [j, h])
 	var img := Image.create(w, h, true, Image.FORMAT_RGB8)
@@ -689,7 +689,7 @@ func _bake_city() -> void:
 					if ii < 0 or jj < 0 or ii >= w or jj >= h or vals[jj * w + ii] < 0.0: continue
 					var wt := 2.0 if di == 0 and dj == 0 else 1.0
 					s += vals[jj * w + ii] * wt; n += wt
-			var v := clampf((s / n) / 0.92, FLOOR_MIN + 0.08, 1.0)
+			var v := clampf(pow((s / n) / 0.92, 1.6), 0.3, 1.0)
 			img.set_pixel(i, j, Color(v, v, v))
 	img.save_png(ProjectSettings.globalize_path(LIGHT_DIR + "city.png"))
 	print("BAKE city: %d s" % ((Time.get_ticks_msec() - t0) / 1000))
