@@ -101,7 +101,8 @@ func _make(k: int) -> Dictionary:
 	else: floors._rickshaw(n, k)
 	n.visible = false
 	var jit := 0.85 + 0.3 * fmod(k * 0.618, 1.0)
-	return {node = n, kind = kind, size = SIZE[kind], jit = jit if kind != "rickshaw" else 0.6, on = false,
+	var style: String = OfficeFloors.PARKED_CARS[(k * 5 + 2) % OfficeFloors.PARKED_CARS.size()][0] if kind == "car" else ""
+	return {node = n, kind = kind, style = style, size = SIZE[kind], jit = jit if kind != "rickshaw" else 0.6, on = false,
 		road = 0, n = 0, d = 1, pos = Vector2.ZERO, h = Vector2(1, 0), speed = 0.0, wait = 0.0, ghost = 0.0}
 
 

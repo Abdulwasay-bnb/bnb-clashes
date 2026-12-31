@@ -123,7 +123,7 @@ const CAR_STYLES := {
 	"ev": [3.95, 1.72, 0.31, -0.7, 1.7, 0.55, false]}        # two-tone electric hatch
 ## The parked cars, in bay order: [style, paint, roof (or null = same as paint)]
 const PARKED_CARS := [["mini", Color(0.62, 0.72, 0.63), null], ["sedan", Color(0.95, 0.95, 0.96), null], ["sedan", Color(0.25, 0.26, 0.28), null],
-	["tall", Color(0.95, 0.95, 0.96), null], ["ev", Color(0.72, 0.88, 0.16), Color(0.96, 0.96, 0.96)], ["hatch", Color(0.74, 0.75, 0.77), null],
+	["tall", Color(0.95, 0.95, 0.96), null], ["mini", Color(0.72, 0.88, 0.16), null], ["hatch", Color(0.74, 0.75, 0.77), null],
 	["sedan", Color(0.95, 0.95, 0.96), null], ["mini", Color(0.85, 0.83, 0.78), null], ["sedan", Color(0.12, 0.13, 0.15), null],
 	["hatch", Color(0.6, 0.12, 0.14), null], ["tall", Color(0.2, 0.35, 0.6), null]]
 const CAR_COLS := [Color(0.92, 0.92, 0.94), Color(0.1, 0.1, 0.12), Color(0.6, 0.62, 0.66), Color(0.65, 0.1, 0.12),
@@ -1076,6 +1076,9 @@ func _rickshaw(root: Node3D, col := 0) -> void:
 	var m := _vehicle_model("rickshaw")
 	_repaint(m, {"paint": lv[0], "trim": lv[1]})
 	root.add_child(m)
+	var d := _vehicle_model("rick_driver")      # its own low-poly driver (OfficeStreet swaps in a real one up close)
+	d.name = "own_driver"
+	root.add_child(d)
 
 
 # ---------------------------------------------------------------- smoke

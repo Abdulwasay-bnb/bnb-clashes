@@ -386,10 +386,21 @@ def people_mats():
 
 
 def rider():
-    """The bike's rider on his own (parked bikes have none): seat at y -0.2, grips at y 0.47 z 1.0."""
+    """The bike's rider on his own (parked bikes have none), on the CD-70 (import_sketchfab.py): seat at
+    y -0.3 z 0.8, grips at y 0.25 z 1.12."""
     clear()
-    person("r_", people_mats(), hip=(0, -0.2, 0.86), grip=(0.31, 0.45, 1.0), foot=(0.2, 0.08, 0.3), lean=0.2)
+    person("r_", people_mats(), hip=(0, -0.3, 0.86), grip=(0.33, 0.25, 1.12), foot=(0.18, -0.05, 0.3), lean=0.2)
     export("rider")
+
+
+def rick_driver():
+    """The rickshaw's driver on his own (import_sketchfab.py's rickshaw has none), far off in place of
+    the real one: seat at y 0.2 z 0.68, handlebar y 0.55 z 1.02."""
+    clear()
+    P = people_mats()
+    P["shirt"] = mat("shirt", (0.75, 0.72, 0.62), 0.8); P["pants"] = mat("pants", (0.75, 0.72, 0.62), 0.85)
+    person("d_", P, hip=(0, 0.2, 0.74), grip=(0.28, 0.55, 1.02), foot=(0.15, 0.62, 0.3), lean=0.08, helmet=False)
+    export("rick_driver")
 
 
 def rickshaw():

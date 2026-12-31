@@ -403,7 +403,7 @@ func pose(key: int, act: String, rig: Node3D, dir: Vector2, t: float) -> Array:
 		_drop_chute(key)
 		if is_car(vi):         # in the driver's seat (right-hand drive), seen through the glass
 			rig.visible = true
-			rig.position = n.position + n.basis * OfficeStreet.SEAT.car
+			rig.position = n.position + n.basis * OfficeStreet.car_seat(String(OfficeFloors.vehicles()[vi].style))
 			rig.rotation.y = n.rotation.y + PI
 			OfficeSeatPoses.ensure()
 			return ["m_drive", 0.0]

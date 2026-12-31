@@ -22,7 +22,14 @@ const CRASH_EVERY := Vector2(40.0, 90.0)
 const FIGHT_EVERY := Vector2(70.0, 150.0)
 const BREAK_EVERY := Vector2(80.0, 160.0)
 const LAYER := 8                  # the crash bodies and the street under them
-const SEAT := {"car": Vector3(0.36, 0.15, 0.12), "bike": Vector3(0.0, 0.32, 0.12), "rickshaw": Vector3(0.0, 0.36, -0.08)}
+const SEAT := {"car": Vector3(0.36, 0.15, 0.12), "bike": Vector3(0.0, 0.28, 0.3), "rickshaw": Vector3(0.0, 0.28, -0.2)}
+## The driver's seat in each car (right-hand drive), to match the cabins import_sketchfab.py puts in them.
+const SEATS := {"mini": Vector3(0.36, 0.04, 0.25), "sedan": Vector3(0.36, 0.02, 0.1), "hatch": Vector3(0.36, 0.04, 0.35),
+	"tall": Vector3(0.36, 0.36, -0.85), "ev": Vector3(0.36, 0.15, 0.12)}
+
+
+static func car_seat(style: String) -> Vector3:
+	return SEATS.get(style, SEATS.sedan)
 const POSE := {"car": "m_drive", "bike": "m_ride", "rickshaw": "m_rick"}
 const FULL_R := 20.0              # a driver's real body is drawn this close; further, the vehicle's own low-poly one
 const MASS := {"car": 1250.0, "bike": 190.0, "rickshaw": 420.0}
@@ -166,6 +173,8 @@ func _own_driver(c: Dictionary, on: bool) -> void:
 		if n.get_child_count() > 0 and n.get_child(0).get_child_count() > 1:
 			(n.get_child(0).get_child(1) as Node3D).visible = on
 		return
+	var own := n.find_child("own_driver", true, false) as Node3D
+	if own != null: own.visible = on
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
 		var m3 := mi as MeshInstance3D
 		for s in m3.mesh.get_surface_count():
@@ -229,7 +238,7 @@ func _drivers(dt: float) -> void:
 			if not full: p._sat_f = -9
 		if not full: continue
 		var kind := String(c.kind)
-		rig.global_position = n.global_transform * (SEAT[kind] as Vector3)
+		rig.global_position = n.global_transform * (car_seat(String(c.get("style", ""))) if kind == "car" else SEAT[kind] as Vector3)
 		rig.rotation = Vector3(0, n.global_rotation.y + PI, 0)
 		p.t = float(p.t) + dt
 		sit_pose(p, POSE[kind])

@@ -10,8 +10,8 @@ extends RefCounted
 const UNITS := [
 	{unit = "MOBILE 7", look = {model = "male", skin = "#a8714e", hair_style = "hair_army", hair = "#141010", face = "mustache", outfit = "police", build = "heavy"}},
 	{unit = "MOBILE 12", look = {model = "male", skin = "#b98563", hair_style = "hair_short", hair = "#1d1714", face = "both", outfit = "police"}}]
-const SEAT := Vector3(0.36, 0.15, 0.12)      # the driver (a saloon)
-const BACK := Vector3(-0.36, 0.15, 1.0)      # the back seat, behind the passenger
+const SEAT := Vector3(0.36, 0.02, 0.1)      # the driver (a saloon)
+const BACK := Vector3(-0.36, 0.02, 1.05)      # the back seat, behind the passenger
 const STOP_SAY := ["Police! Ruk jao!", "Bas! Sab peechay hato!", "Kya tamasha laga rakha hai?!", "Haath upar!"]
 const ARREST_SAY := ["Chalo thane!", "Hath peechay karo!", "Gaari mein baitho!", "Baaki baat thane mein"]
 const PLEAD := ["Sahab maine kuch nahi kiya!", "Ghalti ho gayi sahab!", "Mujhe jaane do!", "Main bekasoor hoon!", "Woh pehle shuru hua tha!"]

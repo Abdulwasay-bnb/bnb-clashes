@@ -24,3 +24,13 @@
 ## Office people (realistic bodies)
 - `characters/_base/real_male.vrm`, `real_female.vrm`: built with `tools/make_human_vrm.py` from MakeHuman system assets
   (base mesh, skins, hair, eyebrows, eyelashes, eyes, clothes, shoes), CC0, via MPFB 2 for Blender (makehumancommunity.org).
+
+## Office vehicles (Sketchfab, CC BY 4.0)
+Fitted by `tools/import_sketchfab.py` (scaled, thinned, textures shrunk, seats and a steering wheel added). All
+licensed under Creative Commons Attribution 4.0 (http://creativecommons.org/licenses/by/4.0/).
+- `assets/vehicles/car_mini.glb`: "2000 Suzuki Alto" by **zairiq-zairiq-123-pixar-cars-bfdi** — https://sketchfab.com/zairiqzairiqpixarcarsbfdi
+- `assets/vehicles/car_sedan.glb` (and the police cars): "Toyota Corolla 1994" by **Abdelrahman Elbaqsawi** — https://sketchfab.com/abdelrahmanbesso82
+- `assets/vehicles/car_hatch.glb`: "low-poly Toyota Corolla E80 Sedan" by **D_U** — https://sketchfab.com/DU1701
+- `assets/vehicles/car_tall.glb`: "Suzuki Bolan" by **aminzafar** — https://sketchfab.com/aminzafar
+- `assets/vehicles/bike.glb`: "Bike" by **sumairrazi05** — https://sketchfab.com/sumairrazi05
+- `assets/vehicles/rickshaw.glb`: "Tuk Tuk Rikshaw" by **alnmathew** — https://sketchfab.com/alnmathew21
