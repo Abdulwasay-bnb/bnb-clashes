@@ -22,7 +22,9 @@ const CRASH_EVERY := Vector2(40.0, 90.0)
 const FIGHT_EVERY := Vector2(70.0, 150.0)
 const BREAK_EVERY := Vector2(80.0, 160.0)
 const LAYER := 8                  # the crash bodies and the street under them
-const SEAT := {"car": Vector3(0.36, -0.14, 0.12), "bike": Vector3(0.0, 0.32, 0.12), "rickshaw": Vector3(0.0, 0.3, -0.42)}
+const SEAT := {"car": Vector3(0.36, 0.15, 0.12), "bike": Vector3(0.0, 0.32, 0.12), "rickshaw": Vector3(0.0, 0.36, -0.08)}
+const POSE := {"car": "m_drive", "bike": "m_ride", "rickshaw": "m_rick"}
+const FULL_R := 20.0              # a driver's real body is drawn this close; further, the vehicle's own low-poly one
 const MASS := {"car": 1250.0, "bike": 190.0, "rickshaw": 420.0}
 const HEIGHT := {"car": 1.35, "bike": 1.1, "rickshaw": 1.7}
 const CLIPS := ["taunt_angry", "in_point", "in_shrug", "idle_impatient", "atk_hook", "atk_jab_b", "atk_cross", "hit_head",
@@ -57,6 +59,7 @@ var honk_t := 0.0
 var _me_last := Vector2.INF
 var my_speed := 0.0
 var follow := false
+var seat_show := false
 var off: Array = []               # testing (fps): parts switched off: "police", "amb", "street"
 var jail: OfficeJail
 var police: OfficePolice
@@ -86,6 +89,7 @@ func setup(m, t: OfficeTraffic) -> void:
 	if args.has("--break-now"): break_t = 0.0
 	if args.has("--street-quiet"): crash_t = 9999.0; fight_t = 9999.0; break_t = 9999.0
 	follow = args.has("--follow")     # testing: put you next to whatever happens
+	seat_show = args.has("--seat-show")     # testing: a car, a bike and a rickshaw parked in a row in front of you, drivers in
 	for w in ["police", "amb", "street"]:
 		if args.has("--no-" + w): off.append(w)
 	if main.city != null and main.city.root != null and not "police" in off:
@@ -137,41 +141,51 @@ func _free_person() -> Dictionary:
 
 ## The sitting pose, set once while somebody stays seated (it doesn't change, and every body re-posed
 ## every frame was a good part of the street's cost). Any frame they're not in a seat starts it again.
-func sit_pose(p: Dictionary) -> void:
+## The rig blends into a clip over a few calls, so the one call goes straight to the full pose.
+func sit_pose(p: Dictionary, clip := "m_sit") -> void:
 	var f := Engine.get_process_frames()
-	if int(p.get("_sat_f", -9)) < f - 1: main._animate(p.rig, p.C, "m_sit", 0.0)
+	if int(p.get("_sat_f", -9)) < f - 1 or String(p.get("_sat_c", "")) != clip:
+		OfficeSeatPoses.ensure()
+		var rig = p.rig
+		main._animate(rig, p.C, clip, 0.0)
+		if rig is VrmRig:
+			rig.clip_w = 1.0; rig.fade = 1.0
+			main._animate(rig, p.C, clip, 0.0)
+		p._sat_c = clip
 	p._sat_f = f
+
+
+## The vehicle's own low-poly driver (bike rider, rickshaw driver; a car's dark glass hides the cabin):
+## shown while its real driver is hidden (none, or too far away to be worth drawing).
+func _own_driver(c: Dictionary, on: bool) -> void:
+	if bool(c.get("_own", true)) == on: return
+	c._own = on
+	var kind := String(c.kind)
+	var n: Node3D = c.node
+	if kind == "bike":
+		if n.get_child_count() > 0 and n.get_child(0).get_child_count() > 1:
+			(n.get_child(0).get_child(1) as Node3D).visible = on
+		return
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m3 := mi as MeshInstance3D
+		for s in m3.mesh.get_surface_count():
+			var mat := m3.mesh.surface_get_material(s)
+			if mat == null: continue
+			if kind == "rickshaw" and mat.resource_name in ["kameez", "shoe", "skin", "hair"]: m3.set_surface_override_material(s, null if on else hide_m)
+			if mat.resource_name == "glass": m3.set_surface_override_material(s, null if on else glass_m)
 
 
 func _seat(p: Dictionary, c: Dictionary) -> void:
 	p.car = c; c.driver = p
-	var kind := String(c.kind)
-	var n: Node3D = c.node
-	if kind == "bike" and n.get_child_count() > 0 and n.get_child(0).get_child_count() > 1:
-		(n.get_child(0).get_child(1) as Node3D).visible = false        # the low-poly rider
-	elif kind == "rickshaw" or kind == "car":
-		for mi in n.find_children("*", "MeshInstance3D", true, false):
-			var m3 := mi as MeshInstance3D
-			for s in m3.mesh.get_surface_count():
-				var mat := m3.mesh.surface_get_material(s)
-				if mat == null: continue
-				if kind == "rickshaw" and mat.resource_name in ["kameez", "shoe", "skin", "hair"]: m3.set_surface_override_material(s, hide_m)
-				if kind == "car" and mat.resource_name == "glass": m3.set_surface_override_material(s, glass_m)
-	(p.rig as Node3D).visible = true
+	p._full = false       # _drivers decides, by distance, whether the real body or the vehicle's own is drawn
+	_own_driver(c, true)
 
 
 func _unseat(p: Dictionary) -> void:
 	var c: Dictionary = p.car
 	if c.is_empty(): return
 	c.erase("driver")
-	var n: Node3D = c.node
-	if String(c.kind) == "bike" and n.get_child_count() > 0 and n.get_child(0).get_child_count() > 1:
-		(n.get_child(0).get_child(1) as Node3D).visible = true
-	elif String(c.kind) == "rickshaw":
-		for mi in n.find_children("*", "MeshInstance3D", true, false):
-			var m3 := mi as MeshInstance3D
-			for s in m3.mesh.get_surface_count():
-				if m3.get_surface_override_material(s) == hide_m: m3.set_surface_override_material(s, null)
+	_own_driver(c, true)
 	p.car = {}
 	if not p.busy: (p.rig as Node3D).visible = false
 
@@ -205,11 +219,20 @@ func _drivers(dt: float) -> void:
 		var c: Dictionary = p.car
 		var n: Node3D = c.node
 		var rig: Node3D = p.rig
-		var seat: Vector3 = SEAT[String(c.kind)]
-		rig.global_position = n.global_transform * seat
+		# the real body only up close; further out the vehicle's own low-poly driver stands in
+		var d := (c.pos as Vector2).distance_to(main.my_pos)
+		var full: bool = d < (FULL_R + 3.0 if p.get("_full", false) else FULL_R) and n.visible
+		if full != bool(p.get("_full", false)) or rig.visible != full:
+			p._full = full
+			rig.visible = full
+			_own_driver(c, not full)
+			if not full: p._sat_f = -9
+		if not full: continue
+		var kind := String(c.kind)
+		rig.global_position = n.global_transform * (SEAT[kind] as Vector3)
 		rig.rotation = Vector3(0, n.global_rotation.y + PI, 0)
 		p.t = float(p.t) + dt
-		sit_pose(p)
+		sit_pose(p, POSE[kind])
 
 
 # ---------------------------------------------------------------- crashes
@@ -686,6 +709,7 @@ func tick(dt: float, on_ground: bool) -> void:
 		return
 	if ambulances.is_empty() and not "amb" in off: _make_ambulances(); return
 	if police != null and police.make_next(): return
+	if seat_show: _seat_show()
 	var t0 := Time.get_ticks_usec()
 	_drivers(dt)
 	_collisions()
@@ -717,6 +741,21 @@ func tick(dt: float, on_ground: bool) -> void:
 	if break_t <= 0.0:
 		break_t = randf_range(BREAK_EVERY.x, BREAK_EVERY.y) if _stage_breakdown() else 6.0
 	_honk(dt)
+
+
+## Testing (--seat-show): one of each kind stopped side by side 4 m in front of you, facing +x.
+func _seat_show() -> void:
+	var k := 0
+	for kind in ["car", "bike", "rickshaw"]:
+		for c in traffic.cars:
+			if String(c.kind) != kind or c.get("crashed", false): continue
+			c.on = true; c.speed = 0.0; c.wait = 9.0
+			c.pos = main.my_pos + Vector2(-4.0 + k * 4.0, 4.0); c.h = Vector2(1, 0)
+			var n: Node3D = c.node
+			n.visible = true
+			n.position = Vector3(c.pos.x, 0.0, c.pos.y); n.rotation.y = atan2(-c.h.x, -c.h.y)
+			break
+		k += 1
 
 
 ## Cars stuck behind something near you lean on the horn.

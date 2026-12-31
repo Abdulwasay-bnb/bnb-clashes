@@ -266,11 +266,23 @@ func get_out_spot(p: Vector2, h: Vector2, car: bool) -> Vector2:
 	return p - side * off
 
 
+var _see_glass: StandardMaterial3D
+
+
 func _vehicle(i: int) -> Node3D:
 	var v: Dictionary = OfficeFloors.vehicles()[i]
 	var n := Node3D.new()
 	main.world.add_child(n)
-	if String(v.kind) == "car": floors._car(Vector2.ZERO, v.paint, false, n, v.style, v.roof)
+	if String(v.kind) == "car":
+		floors._car(Vector2.ZERO, v.paint, false, n, v.style, v.roof)
+		if _see_glass == null:
+			_see_glass = StandardMaterial3D.new()
+			_see_glass.albedo_color = Color(0.12, 0.16, 0.2, 0.35); _see_glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			_see_glass.roughness = 0.05; _see_glass.metallic = 0.4
+		for mi in n.find_children("*", "MeshInstance3D", true, false):
+			for k in (mi as MeshInstance3D).mesh.get_surface_count():
+				var m := (mi as MeshInstance3D).mesh.surface_get_material(k)
+				if m != null and m.resource_name == "glass": (mi as MeshInstance3D).set_surface_override_material(k, _see_glass)
 	else: floors._bike(Vector2.ZERO, int(v.col), n)
 	return n
 
@@ -389,12 +401,16 @@ func pose(key: int, act: String, rig: Node3D, dir: Vector2, t: float) -> Array:
 		var n: Node3D = rides[key]
 		n.position = rig.position; n.rotation.y = rig.rotation.y + PI
 		_drop_chute(key)
-		if is_car(vi):
-			rig.visible = false
-			return ["m_sit", 0.0]
+		if is_car(vi):         # in the driver's seat (right-hand drive), seen through the glass
+			rig.visible = true
+			rig.position = n.position + n.basis * OfficeStreet.SEAT.car
+			rig.rotation.y = n.rotation.y + PI
+			OfficeSeatPoses.ensure()
+			return ["m_drive", 0.0]
 		rig.visible = true
 		rig.position.y = 0.32
-		return ["m_sit", 0.0]
+		OfficeSeatPoses.ensure()
+		return ["m_ride", 0.0]
 	_drop_ride(key)
 	rig.visible = true
 	if act != "flop": _drop_stars(key)

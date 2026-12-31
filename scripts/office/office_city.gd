@@ -48,6 +48,8 @@ var bld_m: ShaderMaterial
 var tree_m: ShaderMaterial
 var trunk_mesh: Mesh
 var crown_mesh: Mesh
+var palm_parts: Array          # [[mesh, y], ...]: a date palm (the boulevards and main roads)
+var pine_parts: Array          # an Ashoka "pine", tall and narrow (the other streets)
 var lamp_mesh: Mesh
 var traffic: OfficeTraffic
 var font: Font
@@ -115,6 +117,7 @@ func _materials() -> void:
 	tree_m = ShaderMaterial.new(); tree_m.shader = load("res://scripts/office/office_tree.gdshader")
 	crown.material = tree_m      # swaying, leafy; cut away like the buildings when it would hide you
 	crown_mesh = crown
+	_tree_kinds()
 	# a lamp post: the pole, the arm reaching over the road (local -z), the lamp
 	var lm := Mesher.new()
 	var grey := Color(0.42, 0.43, 0.45)
@@ -124,6 +127,48 @@ func _materials() -> void:
 	lamp_mesh = lm.commit()
 	var lmat := StandardMaterial3D.new(); lmat.vertex_color_use_as_albedo = true; lmat.roughness = 0.6
 	lamp_mesh.surface_set_material(0, lmat)
+
+
+## The street trees: date palms (a tall ringed trunk, a crown of long arching fronds) and Ashoka
+## "pines" (a short trunk under a tall, narrow, drooping column of leaves, the way Lahore's streets are
+## lined). Low-poly: they're thousands, drawn in batches.
+func _tree_kinds() -> void:
+	var bark := _flat(Color(0.45, 0.37, 0.28), 0.95)
+	var pt := CylinderMesh.new(); pt.top_radius = 0.13; pt.bottom_radius = 0.2; pt.height = 7.0; pt.radial_segments = 6; pt.rings = 1
+	pt.material = bark
+	var frond := StandardMaterial3D.new(); frond.vertex_color_use_as_albedo = true; frond.roughness = 0.85
+	# (each leaf twice, once each way round, both lit from above: a two-sided material would light the underside dark)
+	var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n_fr := 11
+	for k in n_fr:
+		var a := TAU * k / n_fr + 0.3 * sin(k * 2.7)
+		var dir := Vector3(cos(a), 0, sin(a)); var side := Vector3(-dir.z, 0, dir.x)
+		var rise := 0.55 - 0.35 * float(k % 3)              # some reach up, some droop
+		var pts: Array = []
+		for j in 6:
+			var u := j / 5.0
+			pts.append(dir * (u * 3.1) + Vector3(0, rise * u * 2.2 - u * u * 2.0, 0))
+		for j in 5:
+			var w0 := 0.42 * sin(PI * (j / 5.0) * 0.9 + 0.15); var w1 := 0.42 * sin(PI * ((j + 1) / 5.0) * 0.9 + 0.15)
+			var p0: Vector3 = pts[j]; var p1: Vector3 = pts[j + 1]
+			var dip := Vector3(0, -0.12, 0)                  # a shallow V along the midrib
+			var q := [p0 - side * w0 + dip, p0, p0 + side * w0 + dip, p1 - side * w1 + dip, p1, p1 + side * w1 + dip]
+			for tri in [[0, 1, 3], [1, 4, 3], [1, 2, 4], [2, 5, 4]]:
+				var e1: Vector3 = q[tri[1]] - q[tri[0]]; var e2: Vector3 = q[tri[2]] - q[tri[0]]
+				var nrm: Vector3 = e1.cross(e2).normalized()
+				if nrm.y < 0.0: nrm = -nrm
+				var nn: Vector3 = (nrm + Vector3.UP).normalized()
+				for vi in tri + [tri[2], tri[1], tri[0]]:
+					st.set_color(Color(1, 1, 1)); st.set_normal(nn); st.add_vertex(q[vi])
+	var crown_p := st.commit(); crown_p.surface_set_material(0, frond)
+	var heart := SphereMesh.new(); heart.radius = 0.32; heart.height = 0.6; heart.radial_segments = 6; heart.rings = 3
+	heart.material = _flat(Color(0.35, 0.3, 0.18), 0.9)
+	palm_parts = [[pt, 3.5], [crown_p, 7.0], [heart, 6.95]]
+	var ptk := CylinderMesh.new(); ptk.top_radius = 0.1; ptk.bottom_radius = 0.16; ptk.height = 1.6; ptk.radial_segments = 5; ptk.rings = 1
+	ptk.material = bark
+	var col := CylinderMesh.new(); col.top_radius = 0.08; col.bottom_radius = 1.05; col.height = 7.2; col.radial_segments = 9; col.rings = 4
+	col.material = tree_m       # the same swaying, lumpy leaves (and cut away when one hides you)
+	pine_parts = [[ptk, 0.8], [col, 4.6]]
 
 
 # ---------------------------------------------------------------- collision
@@ -150,7 +195,7 @@ func _lwall(c: Vector2, ax: Vector2, fz: Vector2, x: float, z: float, hw: float,
 func _index() -> void:
 	for w in data.walls: _wall(w[0], w[1], w[2], w[3], w[4], w[5])
 	for t in data.trees:      # the trunks
-		var s: float = [1.0, 1.25, 0.8][int(t[2]) % 3]
+		var s: float = [1.0, 1.25, 0.8][int(t[2]) % 3] if int(t[2]) < 3 else 0.8
 		_wall(t[0], t[1], 1.0, 0.0, 0.24 * s, 0.24 * s)
 	for l in data.get("lights", []): _wall(l[0], l[1], 1.0, 0.0, 0.12, 0.12)
 	for s in data.get("signals", []): _wall(s[0], s[1], 1.0, 0.0, 0.14, 0.14)
@@ -259,20 +304,31 @@ func _build(k: Vector2i) -> void:
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if m[2] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(mi)
 	if not ch.trees.is_empty():
-		for part in [[trunk_mesh, 1.3], [crown_mesh, 3.6]]:
-			var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
-			mm.mesh = part[0]; mm.instance_count = ch.trees.size()
-			for i in ch.trees.size():
-				var t: Array = ch.trees[i]
-				var s: float = [1.0, 1.25, 0.8][int(t[2]) % 3]
-				var y: float = part[1] * s
-				var tr := Transform3D(Basis.from_scale(Vector3(s, s, s)), Vector3(float(t[0]), y, float(t[1])))
-				mm.set_instance_transform(i, tr)
-				mm.set_instance_color(i, [Color(0.2, 0.38, 0.16), Color(0.26, 0.42, 0.18), Color(0.18, 0.33, 0.17)][int(t[2]) % 3])
-			var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
-			mmi.visibility_range_end = SHOW * 0.7
-			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-			node.add_child(mmi)
+		var groups := {0: [], 3: [], 4: []}      # round (the real ones near the office, the parks), palms, pines
+		for t in ch.trees: groups[3 if int(t[2]) == 3 else (4 if int(t[2]) == 4 else 0)].append(t)
+		for g in groups:
+			var list: Array = groups[g]
+			if list.is_empty(): continue
+			var parts: Array = [[trunk_mesh, 1.3], [crown_mesh, 3.6]] if g == 0 else (palm_parts if g == 3 else pine_parts)
+			for part in parts:
+				var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D; mm.use_colors = true
+				mm.mesh = part[0]; mm.instance_count = list.size()
+				for i in list.size():
+					var t: Array = list[i]
+					var h := fmod(absf(float(t[0]) * 0.37 + float(t[1]) * 0.61), 1.0)      # each a little different
+					var s: float = [1.0, 1.25, 0.8][int(t[2]) % 3] if g == 0 else 0.85 + 0.3 * h
+					var b := Basis.from_scale(Vector3(s, s, s))
+					if g != 0: b = Basis(Vector3.UP, h * TAU) * b
+					mm.set_instance_transform(i, Transform3D(b, Vector3(float(t[0]), float(part[1]) * s, float(t[1]))))
+					var col: Color
+					if g == 0: col = [Color(0.2, 0.38, 0.16), Color(0.26, 0.42, 0.18), Color(0.18, 0.33, 0.17)][int(t[2]) % 3]
+					elif g == 3: col = Color(0.3, 0.45, 0.16).lerp(Color(0.22, 0.36, 0.13), h)
+					else: col = Color(0.13, 0.3, 0.13).lerp(Color(0.1, 0.25, 0.11), h)
+					mm.set_instance_color(i, col)
+				var mmi := MultiMeshInstance3D.new(); mmi.multimesh = mm
+				mmi.visibility_range_end = SHOW * 0.7
+				mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				node.add_child(mmi)
 	if not ch.lights.is_empty():
 		var mm := MultiMesh.new(); mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.mesh = lamp_mesh; mm.instance_count = ch.lights.size()

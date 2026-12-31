@@ -10,8 +10,8 @@ extends RefCounted
 const UNITS := [
 	{unit = "MOBILE 7", look = {model = "male", skin = "#a8714e", hair_style = "hair_army", hair = "#141010", face = "mustache", outfit = "police", build = "heavy"}},
 	{unit = "MOBILE 12", look = {model = "male", skin = "#b98563", hair_style = "hair_short", hair = "#1d1714", face = "both", outfit = "police"}}]
-const SEAT := Vector3(0.36, -0.14, 0.12)      # the driver (a saloon)
-const BACK := Vector3(-0.36, -0.14, 1.0)      # the back seat, behind the passenger
+const SEAT := Vector3(0.36, 0.15, 0.12)      # the driver (a saloon)
+const BACK := Vector3(-0.36, 0.15, 1.0)      # the back seat, behind the passenger
 const STOP_SAY := ["Police! Ruk jao!", "Bas! Sab peechay hato!", "Kya tamasha laga rakha hai?!", "Haath upar!"]
 const ARREST_SAY := ["Chalo thane!", "Hath peechay karo!", "Gaari mein baitho!", "Baaki baat thane mein"]
 const PLEAD := ["Sahab maine kuch nahi kiya!", "Ghalti ho gayi sahab!", "Mujhe jaane do!", "Main bekasoor hoon!", "Woh pehle shuru hua tha!"]
@@ -208,7 +208,7 @@ func _seat(p: Dictionary, c: Dictionary, seat: Vector3) -> void:
 	if not rig.visible: p._sat_f = -9; return
 	rig.global_position = n.global_transform * seat
 	rig.rotation = Vector3(0, n.global_rotation.y + PI, 0)
-	street.sit_pose(p)
+	street.sit_pose(p, "m_drive" if seat == SEAT else "m_sit")
 
 
 func _rear_door(c: Dictionary) -> Vector2:

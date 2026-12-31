@@ -145,7 +145,9 @@ def main():
                 p = Point(a.x - dz / n * off * side, a.y + dx / n * off * side)
                 # near the office the imagery has the trees, but not the boulevards' palms (too small to pick out)
                 if area.contains(p) and (r['k'] in BIG or not near.contains(p)) and not PLOT.buffer(2).contains(p) and random.random() < 0.6:
-                    tree_pts.append([r1(p.x), r1(p.y), random.randrange(3)])
+                    # palms along the boulevards and main roads (kind 3), tall narrow Ashoka "pines" along the rest (4)
+                    random.randrange(3)        # (kept: the same draws as before, so nothing else moves)
+                    tree_pts.append([r1(p.x), r1(p.y), 3 if r['k'] in BIG else 4])
                 t += random.uniform(9.0, 16.0)
     for park in parks:
         park = park.intersection(area)
@@ -166,6 +168,32 @@ def main():
             continue
         keep.append(t)
     tree_pts = keep
+    # palms down the boulevards' medians: along the right-hand kerb of each one-way half of a main road
+    # (the median side, driving on the left), its own random draws so nothing else moves
+    mrng = random.Random(3107)
+    from shapely.prepared import prep
+    taken = {}        # 4 m grid: the other half of the boulevard puts its row in the same median, keep one
+    bare = prep(unary_union([r['line'].buffer(r['w'] / 2.0 + 0.15, cap_style=2) for r in drive]))     # the tarmac itself
+    for r in drive:
+        if r['k'] not in BIG or not r.get('ow'):
+            continue
+        line, L = r['line'], r['line'].length
+        t = mrng.uniform(2.0, 8.0)
+        while t < L:
+            a = line.interpolate(t)
+            b = line.interpolate(min(t + 1.0, L))
+            dx, dz = b.x - a.x, b.y - a.y
+            n = math.hypot(dx, dz) or 1.0
+            off = r['w'] / 2.0 + 0.3
+            p = Point(a.x - dz / n * off, a.y + dx / n * off)
+            if area.contains(p) and not bare.contains(p) and not PLOT.buffer(1.5).contains(p) \
+                    and not any(solid[i].buffer(0.6).contains(p) for i in st.query(p.buffer(1))):
+                gk = (int(p.x // 4), int(p.y // 4))
+                if not any(math.hypot(q[0] - p.x, q[1] - p.y) < 5.0 for i in (-1, 0, 1) for j in (-1, 0, 1)
+                           for q in taken.get((gk[0] + i, gk[1] + j), [])):
+                    taken.setdefault(gk, []).append((p.x, p.y))
+                    tree_pts.append([r1(p.x), r1(p.y), 3])
+            t += mrng.uniform(9.0, 12.0)
     if keepout:
         ko = STRtree(keepout)
         tree_pts = [t for t in tree_pts if not any(keepout[i].contains(Point(t[0], t[1])) for i in ko.query(Point(t[0], t[1])))]

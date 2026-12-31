@@ -102,8 +102,9 @@ def rod(name, p, q, r, material, verts=8):
 
 
 def wheel(tag, x, y, r, M, side):
-    t = cyl(tag + "_tyre", r, 0.2, (x, y, r), M["tyre"], verts=24, bevel=0.05)
-    rim = cyl(tag + "_rim", r * 0.6, 0.205, (x, y, r), M["chrome"], verts=20)
+    t = cyl(tag + "_tyre", r, 0.2, (x, y, r), M["tyre"], verts=32, bevel=0.05)
+    rim = cyl(tag + "_rim", r * 0.64, 0.205, (x, y, r), M["chrome"], verts=28)
+    lip = cyl(tag + "_lip", r * 0.56, 0.212, (x, y, r), M["dark_alloy"], verts=28)
     hub = cyl(tag + "_hub", r * 0.16, 0.215, (x, y, r), M["black"], verts=10)
     for k in range(5):     # alloy spokes
         a = k * math.tau / 5
@@ -169,6 +170,26 @@ def car(style):
     box("lip_r", (W - 0.1, 0.1, 0.07), (0, r + 0.04, lo + 0.06), M["black"])
     box("plate_f", (0.46, 0.03, 0.12), (0, f + 0.02, lo + 0.2), M["plate"])
     box("plate_r", (0.46, 0.03, 0.12), (0, r - 0.02, s["tail"] - 0.38), M["plate"])
+    # inside (seen through the glass when someone's driving): dashboard, steering wheel on the right
+    # (Pakistan drives on the left), two front seats and a rear bench
+    M["cabin"] = mat("cabin", (0.09, 0.085, 0.08), 0.8)
+    M["seat"] = mat("seat", (0.16, 0.14, 0.12), 0.85)
+    dy = s["wy"] - 0.2
+    box("dash", (W - 0.22, 0.4, 0.16), (0, dy, s["belt"] - 0.07), M["cabin"], bevel=0.03)
+    import mathutils
+    sw = (0.36, dy - 0.32, s["belt"] + 0.02)
+    bpy.ops.mesh.primitive_torus_add(major_radius=0.17, minor_radius=0.018, major_segments=20, minor_segments=6,
+                                     location=sw, rotation=(math.radians(62), 0, 0))
+    t = bpy.context.object; t.name = "steer"; t.data.materials.append(M["black"])
+    rod("column", sw, (0.36, dy - 0.05, s["belt"] - 0.1), 0.025, M["black"])
+    for sx in (-1, 1):
+        box("cush%d" % sx, (0.5, 0.5, 0.14), (sx * 0.36, -0.12, 0.42), M["seat"], bevel=0.04)
+        box("back%d" % sx, (0.5, 0.12, 0.62), (sx * 0.36, -0.42, 0.75), M["seat"], rot=(math.radians(-12), 0, 0), bevel=0.04)
+        box("head%d" % sx, (0.26, 0.1, 0.16), (sx * 0.36, -0.5, 1.14), M["seat"], bevel=0.03)
+    rbz = s["rb"] + 0.45
+    if rbz < -0.75:
+        box("rbench", (W - 0.3, 0.45, 0.14), (0, rbz, 0.44), M["seat"], bevel=0.04)
+        box("rback", (W - 0.3, 0.12, 0.5), (0, rbz - 0.25, 0.72), M["seat"], rot=(math.radians(-12), 0, 0), bevel=0.04)
     # wheels
     for y in (wy, ry):
         for sx in (-1, 1):
@@ -182,7 +203,9 @@ def bike():
     M = dict(paint=mat("paint", (0.75, 0.08, 0.08), 0.3, 0.3), black=mat("black", (0.03, 0.03, 0.035), 0.6),
              chrome=mat("chrome", (0.78, 0.79, 0.8), 0.15, 0.95), tyre=mat("tyre", (0.02, 0.02, 0.02), 0.9),
              seat=mat("seat", (0.05, 0.05, 0.05), 0.8), engine=mat("engine", (0.45, 0.46, 0.48), 0.4, 0.7),
-             head=mat("head", (1.0, 0.97, 0.88), 0.2, 0.0, 2.0), tail=mat("tail", (0.75, 0.04, 0.04), 0.3, 0.0, 1.2))
+             head=mat("head", (1.0, 0.97, 0.88), 0.2, 0.0, 2.0), tail=mat("tail", (0.75, 0.04, 0.04), 0.3, 0.0, 1.2),
+             amber=mat("amber", (1.0, 0.55, 0.05), 0.3, 0.0, 0.8), plate=mat("plate", (0.92, 0.92, 0.88), 0.5),
+             dial=mat("dial", (0.85, 0.85, 0.8), 0.4))
     r = 0.3
     for name, y in (("front", 0.64), ("rear", -0.64)):
         bpy.ops.mesh.primitive_torus_add(major_radius=r - 0.04, minor_radius=0.045, major_segments=28, minor_segments=8,
@@ -198,7 +221,7 @@ def bike():
         # mudguards: a half ring over the top
         bpy.ops.mesh.primitive_torus_add(major_radius=r + 0.03, minor_radius=0.035, major_segments=24, minor_segments=4,
                                          location=(0, y, r), rotation=(0, math.pi / 2, 0))
-        g = bpy.context.object; g.name = name + "_guard"; g.data.materials.append(M["paint"] if name == "front" else M["black"])
+        g = bpy.context.object; g.name = name + "_guard"; g.data.materials.append(M["chrome"] if name == "front" else M["paint"])
         g.scale = (1.6, 1, 1)
         bm = bmesh.new(); bm.from_mesh(g.data)
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.x > -0.02], context="VERTS")     # keep the upper half (local +x points down after the turn)
@@ -211,22 +234,62 @@ def bike():
         rod("grip%d" % sx, (sx * 0.26, 0.47, 1.0), (sx * 0.36, 0.47, 1.0), 0.02, M["black"])
         box("mirror%d" % sx, (0.08, 0.02, 0.05), (sx * 0.28, 0.44, 1.2), M["chrome"])
         rod("mstem%d" % sx, (sx * 0.24, 0.46, 1.0), (sx * 0.28, 0.44, 1.18), 0.006, M["chrome"], 4)
-    hl = cyl("headlight", 0.085, 0.08, (0, 0.58, 0.88), M["chrome"], axis="Y", verts=16)
-    cyl("lens", 0.07, 0.02, (0, 0.625, 0.88), M["head"], axis="Y", verts=16)
-    # the frame: a down tube to the engine, the tank on top, the seat behind it
-    rod("down", (0, 0.5, 0.88), (0, 0.18, 0.4), 0.03, M["paint"])
-    rod("back", (0, 0.12, 0.42), (0, -0.55, 0.72), 0.025, M["black"])
+    # CD-70 front: round chrome headlight shell, speedo on top, rubber fork gaiters
+    cyl("headlight", 0.09, 0.12, (0, 0.6, 0.88), M["chrome"], axis="Y", verts=20, bevel=0.02)
+    cyl("lens", 0.075, 0.02, (0, 0.665, 0.88), M["head"], axis="Y", verts=20)
+    cyl("speedo", 0.05, 0.05, (0, 0.52, 1.02), M["black"], axis="Z", verts=14)
+    cyl("speedo_face", 0.042, 0.005, (0, 0.52, 1.047), M["dial"], axis="Z", verts=14)
     for sx in (-1, 1):
-        rod("swing%d" % sx, (sx * 0.08, 0.0, 0.38), (sx * 0.08, -0.64, r), 0.02, M["black"])
-        rod("shock%d" % sx, (sx * 0.09, -0.45, 0.4), (sx * 0.09, -0.35, 0.75), 0.018, M["chrome"])
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=10, radius=1, location=(0, 0.2, 0.82))
-    tank = bpy.context.object; tank.name = "tank"; tank.scale = (0.14, 0.27, 0.1); tank.data.materials.append(M["paint"])
-    box("seat", (0.24, 0.66, 0.09), (0, -0.28, 0.8), M["seat"], bevel=0.035)
-    box("sidecover", (0.2, 0.22, 0.16), (0, -0.12, 0.62), M["paint"], bevel=0.03)
-    box("engine", (0.22, 0.32, 0.24), (0, 0.15, 0.36), M["engine"], bevel=0.03)
-    rod("exhaust", (0.12, 0.2, 0.27), (0.13, -0.72, 0.38), 0.035, M["chrome"], 12)
-    box("taillight", (0.1, 0.05, 0.05), (0, -0.66, 0.78), M["tail"])
-    box("rack", (0.2, 0.25, 0.02), (0, -0.62, 0.86), M["black"])
+        rod("gaiter%d" % sx, (sx * 0.06, 0.6, 0.55), (sx * 0.06, 0.56, 0.68), 0.026, M["black"], 10)
+        box("ind%d" % sx, (0.05, 0.04, 0.035), (sx * 0.13, 0.6, 0.86), M["amber"])
+        # leg guard: a chrome hoop in front of the engine
+        rod("guard_up%d" % sx, (sx * 0.08, 0.36, 0.62), (sx * 0.2, 0.38, 0.44), 0.012, M["chrome"])
+        rod("guard_dn%d" % sx, (sx * 0.2, 0.38, 0.44), (sx * 0.12, 0.2, 0.24), 0.012, M["chrome"])
+        # foot pegs (rider) and pillion pegs
+        rod("peg%d" % sx, (sx * 0.1, -0.02, 0.28), (sx * 0.22, -0.02, 0.28), 0.014, M["black"], 6)
+        rod("ppeg%d" % sx, (sx * 0.1, -0.42, 0.36), (sx * 0.2, -0.42, 0.36), 0.012, M["black"], 6)
+        # tank knee pads, the CD's chrome badge strip
+        box("knee%d" % sx, (0.012, 0.16, 0.07), (sx * 0.125, 0.12, 0.8), M["black"], bevel=0.005)
+        box("badge%d" % sx, (0.008, 0.12, 0.025), (sx * 0.135, 0.28, 0.84), M["chrome"])
+    # the frame: the backbone down to the engine
+    rod("down", (0, 0.5, 0.92), (0, 0.2, 0.42), 0.03, M["paint"])
+    rod("back", (0, 0.12, 0.44), (0, -0.55, 0.74), 0.025, M["black"])
+    for sx in (-1, 1):
+        rod("swing%d" % sx, (sx * 0.08, 0.0, 0.36), (sx * 0.08, -0.64, r), 0.02, M["black"])
+        rod("shock%d" % sx, (sx * 0.1, -0.5, 0.36), (sx * 0.1, -0.38, 0.76), 0.022, M["chrome"], 10)
+        rod("spring%d" % sx, (sx * 0.1, -0.48, 0.42), (sx * 0.1, -0.41, 0.68), 0.03, M["black"], 10)
+    # long flat-topped teardrop tank
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=1, location=(0, 0.2, 0.8))
+    tank = bpy.context.object; tank.name = "tank"; tank.scale = (0.13, 0.3, 0.11); tank.data.materials.append(M["paint"])
+    bm = bmesh.new(); bm.from_mesh(tank.data)
+    for v in bm.verts:
+        if v.co.z > 0.55: v.co.z = 0.55 + (v.co.z - 0.55) * 0.35       # flatter on top
+        if v.co.y < 0: v.co.z += v.co.y * 0.25                           # dips towards the seat
+    bm.to_mesh(tank.data); bm.free()
+    cyl("cap", 0.03, 0.02, (0, 0.24, 0.87), M["chrome"], axis="Z", verts=12)
+    # long flat seat with a chrome trim strip
+    box("seat", (0.24, 0.7, 0.09), (0, -0.26, 0.8), M["seat"], bevel=0.035)
+    box("seat_trim", (0.245, 0.7, 0.015), (0, -0.26, 0.755), M["chrome"])
+    box("sidecover", (0.24, 0.24, 0.17), (0, -0.12, 0.6), M["paint"], bevel=0.04)
+    # engine: crankcase, the forward-leaning finned cylinder, the kickstart
+    box("engine", (0.24, 0.3, 0.2), (0, 0.08, 0.32), M["engine"], bevel=0.04)
+    for k in range(5):
+        box("fin%d" % k, (0.2, 0.14, 0.012), (0, 0.27, 0.36 + k * 0.03), M["engine"], rot=(math.radians(-50), 0, 0))
+    cyl("clutch", 0.09, 0.03, (-0.13, 0.06, 0.32), M["chrome"], axis="X", verts=16)
+    rod("kick", (0.14, -0.06, 0.38), (0.16, -0.22, 0.28), 0.01, M["chrome"], 6)
+    # chain case along the left swing arm
+    box("chain", (0.04, 0.6, 0.1), (-0.12, -0.33, 0.32), M["black"], rot=(math.radians(-6), 0, 0), bevel=0.02)
+    # exhaust: header down under the engine, a long chrome silencer with its heat shield
+    rod("header", (0.04, 0.28, 0.3), (0.12, 0.05, 0.2), 0.022, M["chrome"], 10)
+    rod("exhaust", (0.12, 0.05, 0.2), (0.14, -0.72, 0.34), 0.038, M["chrome"], 14)
+    box("shield", (0.012, 0.28, 0.07), (0.18, -0.25, 0.27), M["black"], rot=(math.radians(-10), 0, 0))
+    # rear: chrome carrier, tail light, number plate
+    box("taillight", (0.1, 0.06, 0.06), (0, -0.7, 0.72), M["tail"], bevel=0.01)
+    box("plate", (0.18, 0.01, 0.1), (0, -0.74, 0.62), M["plate"])
+    for sx in (-1, 1):
+        rod("rack%d" % sx, (sx * 0.1, -0.45, 0.88), (sx * 0.1, -0.78, 0.88), 0.01, M["chrome"], 6)
+        rod("grab%d" % sx, (sx * 0.12, -0.28, 0.84), (sx * 0.12, -0.62, 0.86), 0.012, M["chrome"], 6)
+    for y in (-0.5, -0.64, -0.78): rod("rackx%s" % y, (-0.1, y, 0.88), (0.1, y, 0.88), 0.008, M["chrome"], 4)
     rod("stand", (0.09, -0.2, 0.3), (0.2, -0.25, 0.0), 0.01, M["black"], 4)
     export("bike")
 
@@ -349,8 +412,9 @@ def rickshaw():
     box("stripe_r", (0.012, 1.3, 0.06), (W + 0.005, -0.7, 0.7), M["trim"])
     box("back_band", (1.3, 0.012, 0.06), (0, -1.345, 0.7), M["trim"])
     # front: a nose that narrows to the front wheel, up to the windscreen
-    nose = prism("nose", [(-0.08, 0.42), (0.95, 0.42), (1.18, 0.62), (1.16, 0.9), (0.95, 1.08), (0.55, 1.12), (-0.08, 1.05)],
-                 -0.5, 0.5, M["paint"])
+    # (it stops in front of the driver's seat: the driver sits behind it, feet on the floor under it)
+    nose = prism("nose", [(-0.08, 0.42), (0.95, 0.42), (1.18, 0.62), (1.16, 0.9), (0.95, 1.08), (0.6, 1.12), (0.34, 1.06),
+                          (0.34, 0.56), (-0.08, 0.56)], -0.5, 0.5, M["paint"])
     for v in nose.data.vertices:          # taper towards the front
         f = max(0.0, min(1.0, (v.co.y - 0.2) / 0.98))
         v.co.x *= 1.0 - 0.45 * f
@@ -388,6 +452,7 @@ def rickshaw():
         rod("grab%d" % sx, (sx * 0.64, -0.1, 1.35), (sx * 0.64, -1.0, 1.35), 0.012, M["chrome"])
     # driver's seat, the rear bench and backrest
     box("dseat", (0.42, 0.32, 0.1), (0, 0.12, 0.86), M["seat"], bevel=0.03)
+    box("dseat_base", (0.34, 0.26, 0.26), (0, 0.1, 0.68), M["black"], bevel=0.02)
     box("bench", (1.18, 0.42, 0.14), (0, -0.92, 0.88), M["seat"], bevel=0.04)
     box("backrest", (1.18, 0.1, 0.42), (0, -1.22, 1.15), M["seat"], bevel=0.04, rot=(math.radians(-8), 0, 0))
     # handlebar from a column behind the screen
