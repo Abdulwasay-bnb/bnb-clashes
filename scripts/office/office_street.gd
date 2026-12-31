@@ -87,8 +87,10 @@ func setup(m, t: OfficeTraffic) -> void:
 	if main.city != null and main.city.root != null:
 		jail = OfficeJail.new(); jail.setup(main, main.city)
 		police = OfficePolice.new(); police.setup(self, jail)
-		if args.has("--arrest-me"): police.test = "crash"      # testing: the police come for you
-		if args.has("--challan-me"): police.test = "signal"
+		if args.has("--arrest-me"): police.test = ["crash"]      # testing: the police come for you
+		if args.has("--challan-me"): police.test = ["signal"]
+		if args.has("--challan-twice"): police.test = ["signal", "signal"]     # a challan, then the lock-up
+		if args.has("--hit-me"): police.test = ["hit"]           # drive (--drive=n --keys=w,..) and somebody steps out
 
 
 # ---------------------------------------------------------------- people

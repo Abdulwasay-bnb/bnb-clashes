@@ -46,7 +46,7 @@ var knocked: Array = []           # people you ran into, on the ground for a bit
 var banner: Label
 var banner_t := 0.0
 const ME_JAIL_TIME := 45.0
-var test := ""
+var test: Array = []        # testing: offences to commit, one after another ("signal", "crash", "hit")
 var test_t := 4.0
 
 
@@ -261,9 +261,12 @@ func tick(dt: float) -> void:
 		if log_on and String(c.pphase) != old: _log("%s: %s -> %s" % [c.unit.unit, old, c.pphase])
 	_inmates_tick(dt, me)
 	_guard_tick(dt, me)
-	if test != "" and cars.size() == UNITS.size():
+	if not test.is_empty() and cars.size() == UNITS.size() and me_car.is_empty() and me_cell_t < 0.0 and not main.arrested:
 		test_t -= dt
-		if test_t <= 0.0: offence(test, "a test"); test = ""
+		if test_t <= 0.0:
+			test_t = 4.0
+			if String(test[0]) != "hit": offence(String(test.pop_front()), "a test")
+			elif _test_hit(): test.pop_front()
 	_watch_me(dt)
 	_cell_tick(dt)
 	_banner_tick(dt)
@@ -575,10 +578,33 @@ func _watch_me(dt: float) -> void:
 			var fx := AudioStreamPlayer3D.new(); fx.stream = load(String(OfficeNpcs.HITS[3])); main.world.add_child(fx)
 			fx.global_position = Vector3(front.x, 1.0, front.y); fx.play(); fx.finished.connect(fx.queue_free)
 			offence("person", "running somebody over"); return
+	for p in street.pool:          # people out on the street at a crash or a fight: drivers, fighters, onlookers
+		if p.busy == false or not (p.car as Dictionary).is_empty() or p.get("held", false) or not (p.rig as Node3D).visible: continue
+		if (p.pos as Vector2).distance_to(front) > 1.3: continue
+		p.goal = Vector2.INF; p.erase("face_to")
+		p.seq = [["knockdown", 0.0], ["getup", 0.0], ["idle_impatient", 3.0]]; p.si = 0; p.st = 0.0
+		p.pos = (p.pos as Vector2) + dir * 1.2
+		var fx2 := AudioStreamPlayer3D.new(); fx2.stream = load(String(OfficeNpcs.HITS[3])); main.world.add_child(fx2)
+		fx2.global_position = Vector3(front.x, 1.0, front.y); fx2.play(); fx2.finished.connect(fx2.queue_free)
+		offence("person", "running somebody over"); return
 	for v in main.people.values():
 		var vp: Vector2 = v.pos
 		if OfficeFloors.level_of(vp.x) != 0 or vp.distance_to(front) > 1.3: continue
 		offence("person", "running into %s" % String(v.get("name", "somebody"))); return
+
+
+## Testing: somebody steps out in front of you while you're driving (so the real check catches it).
+func _test_hit() -> bool:
+	if not String(main.my_act).begins_with("drive:") or absf(float(main.rides.speed)) < 3.5 or main.npcs == null: return false
+	var best: Dictionary = {}; var bd := INF
+	for n in main.npcs.npcs:
+		if n.rig == null or not (n.rig as Node3D).visible or int(n.get("level", 0)) != 0: continue
+		var d := (n.pos as Vector2).distance_to(main.my_pos)
+		if d < bd: bd = d; best = n
+	if best.is_empty(): return false
+	best.pos = (main.my_pos as Vector2) + (main.my_dir as Vector2) * 1.6
+	_log("test: %s steps out in front of you" % String(best.get("name", "somebody")))
+	return true
 
 
 ## You did something (signal / crash / person). A car comes for you.
