@@ -299,6 +299,7 @@ func _ready() -> void:
 # ---------------------------------------------------------------- map
 var rails: Array = []                   # walls drawn as a railing (the rooftop's edge, the parking's)
 var unseen: Array = []                  # collision with nothing drawn for it (parked cars, the banks)
+var veh_wall0 := 0                      # where the parked vehicles' walls start in sim.walls
 
 
 func _build_collision() -> void:
@@ -320,6 +321,7 @@ func _build_collision() -> void:
 		sim._wall_side(r[2], r[1], r[2], r[3], "e" in d)
 	for l in OfficeFloors.LEVELS: sim.walls.append_array(OfficeFloors.stair_walls(l))
 	unseen = OfficeFloors.vehicle_walls() + OfficeFloors.heli_walls() + [OfficeFloors.heli_body()]     # the helipad draws its own railing
+	veh_wall0 = sim.walls.size()       # the parked vehicles' walls come first, in vehicles() order: they move with them
 	sim.walls.append_array(unseen)
 	for d in decor:
 		if d.get("block", false):
@@ -1016,7 +1018,8 @@ func _do(act: String) -> void:
 		_open_picker(String(stations[int(act.substr(3))].kind)); target = Vector2.INF; pending = ""; return
 	if act.begins_with("st:") and String(stations[int(act.substr(3))].kind) == "drive":     # into the car / onto the bike
 		var vi := int(stations[int(act.substr(3))].vehicle)
-		my_pos = OfficeFloors.vehicles()[vi].p; my_dir = Vector2(0, -1); rides.speed = 0.0
+		var at: Array = rides.spot(vi)
+		my_pos = at[0]; my_dir = at[1]; rides.speed = 0.0
 		target = Vector2.INF; pending = ""; _set_act("drive:%d" % vi); return
 	if act.begins_with("st:") and String(stations[int(act.substr(3))].kind) == "jump":
 		my_pos = OfficeFloors.JUMP; my_dir = Vector2(-1, 0)
@@ -1069,7 +1072,8 @@ func _game_of(act: String) -> String:
 func _stand_up() -> void:
 	if OfficeRides.airborne(my_act): return       # mid-air: nothing to stand up from
 	var vi := OfficeRides.vehicle_of(my_act)
-	if vi >= 0:     # park it back in its bay and get out beside where you stopped
+	if vi >= 0:     # it stays where you stopped; you get out beside it
+		rides.leave(vi, my_pos, my_dir)
 		my_pos = rides.get_out_spot(my_pos, my_dir, OfficeRides.is_car(vi)); rides.speed = 0.0
 		_set_act(""); return
 	if not my_act.begins_with("sit:") and not my_act.begins_with("st:"):
@@ -1986,6 +1990,12 @@ func _start_demo() -> void:
 		if a == "--jump": _do("st:%d" % _station_of("jump", 0))
 		if a == "--leap": _do("st:%d" % _station_of("leap", 0))
 		if a.begins_with("--press-e="): _press_e_later(float(a.substr(10)))      # --press-e=secs: press E then
+		if a.begins_with("--drive-at="):      # testing: after --drive=n, your car is put out on the road at x,z
+			var da := a.substr(11).split(",")
+			_drive_at_later(Vector2(float(da[0]), float(da[1])))
+		if a.begins_with("--park-at="):      # testing: after --drive=n, "drive" to x,z and get out there
+			var pa := a.substr(10).split(",")
+			_park_later(Vector2(float(pa[0]), float(pa[1])))
 		if a == "--others-ride":     # colleagues seen driving, on a bike and coming down under a parachute
 			for k in [[11, "drive:3", Vector2(OfficeFloors.PX, 2.0), Vector2(1, 0)], [12, "drive:12", Vector2(OfficeFloors.PX + 6.0, 4.0), Vector2(-1, 0)], [13, "chute", Vector2(OfficeFloors.PX + 12.0, -1.0), Vector2(0, 1)]]:
 				people[k[0]].act = k[1]; people[k[0]].pos = k[2]; people[k[0]].goal = k[2]; people[k[0]].dir = k[3]; people[k[0]].act_t = 0.0
@@ -2116,6 +2126,36 @@ func _shot_later(path: String) -> void:
 
 
 ## The n-th station of a kind (desktop checks).
+func _drive_at_later(at: Vector2) -> void:
+	await get_tree().create_timer(2.0).timeout
+	if my_act.begins_with("drive:"): my_pos = at; my_dir = Vector2(1, 0)
+
+
+func _park_later(at: Vector2) -> void:
+	await get_tree().create_timer(4.0).timeout
+	if not my_act.begins_with("drive:"): return
+	my_pos = at; my_dir = Vector2(1, 0)
+	_stand_up()
+	print("PARKED at ", at, " left ", rides.left)
+
+
+## Parked vehicle i has been left somewhere new: its "drive" spot, click box and walls go with it.
+func _vehicle_moved(i: int) -> void:
+	var s: Array = rides.spot(i)
+	var p: Vector2 = s[0]; var h: Vector2 = s[1]
+	var car := OfficeRides.is_car(i)
+	var half := Vector2(0.95, 2.15) if car else Vector2(0.2, 0.95)
+	if absf(h.x) > absf(h.y): half = Vector2(half.y, half.x)     # lying across: the box turns too
+	var box := Rect2(p - half, half * 2.0)
+	if veh_wall0 + i < sim.walls.size(): sim.walls[veh_wall0 + i] = box
+	if i < unseen.size(): unseen[i] = box
+	for st in stations:
+		if String(st.kind) == "drive" and int(st.vehicle) == i:
+			st.p = p - h * 2.75 if car else p + h * 1.45
+			st.face = h if car else -h
+			st.hit = p; st.box = box
+
+
 func _station_of(kind: String, n: int) -> int:
 	for i in stations.size():
 		if String(stations[i].kind) == kind:

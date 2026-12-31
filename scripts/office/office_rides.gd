@@ -47,6 +47,7 @@ var helis := {}               # person key -> the helicopter they're flying
 var heli_parked: Node3D       # the one on the rooftop pad, hidden while someone has it out
 var alt := 0.0                # yours, while flying: height above the level's floor (m)
 var heli_v := Vector2.ZERO    # yours: ground speed (m/s)
+var left := {}                # vehicle index -> [pos, heading]: where you got off it (else it's in its bay)
 
 
 func setup(m) -> void:
@@ -208,10 +209,36 @@ func ok(p: Vector2, h: Vector2, i: int, driven: Dictionary) -> bool:
 		for j in vs.size():
 			if j == i or driven.has(j): continue
 			if not car and String(vs[j].kind) == "bike": continue     # a bike squeezes past the parked bikes
-			var vp: Vector2 = vs[j].p
-			var rect := Rect2(vp.x - 0.95, vp.y - 2.15, 1.9, 4.3) if String(vs[j].kind) == "car" else Rect2(vp.x - 0.2, vp.y - 0.95, 0.4, 1.9)
-			if q.x > rect.position.x - r and q.x < rect.end.x + r and q.y > rect.position.y - r and q.y < rect.end.y + r: return false
+			if _hits(q, r, j): return false
+	if not car: return true
+	for j in left:      # the ones left out on the road
+		if j != i and not driven.has(j) and _hits(p, r, j): return false
 	return true
+
+
+## Is q (radius r) on parked vehicle j, wherever it stands?
+func _hits(q: Vector2, r: float, j: int) -> bool:
+	var s := spot(j)
+	var bike := String(OfficeFloors.vehicles()[j].kind) == "bike"
+	var h: Vector2 = s[1]
+	var d: Vector2 = q - (s[0] as Vector2)
+	return absf(d.dot(h)) < (0.95 if bike else 2.15) + r and absf(d.dot(Vector2(-h.y, h.x))) < (0.2 if bike else 0.95) + r
+
+
+## Where parked vehicle i is now, and which way it faces: [pos, heading].
+func spot(i: int) -> Array:
+	return left.get(i, [OfficeFloors.vehicles()[i].p, Vector2(0, -1)])
+
+
+## You've got off vehicle i at p facing h (or it's been taken somewhere): it stays there.
+func leave(i: int, p: Vector2, h: Vector2) -> void:
+	if h == Vector2.ZERO: h = Vector2(0, -1)
+	left[i] = [p, h.normalized()]
+	var v: Dictionary = OfficeFloors.vehicles()[i]
+	var bay: Vector2 = v.p
+	var yaw := atan2(h.x, h.y) + PI
+	(floors.parked[i] as Node3D).transform = Transform3D(Basis(Vector3.UP, yaw), Vector3(p.x, 0.0, p.y)) * Transform3D(Basis(), Vector3(-bay.x, 0.0, -bay.y))
+	main._vehicle_moved(i)
 
 
 static func _inside(q: Vector2, r: float, a: Rect2) -> bool:

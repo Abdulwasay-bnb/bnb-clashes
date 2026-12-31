@@ -37,6 +37,7 @@ var log_on := false
 # you: run a red light once and it's a challan; again, or cause a crash, or hit somebody, and it's the cells
 var strikes := 0
 var me_car: Dictionary = {}       # the car coming for you
+var me_vi := -1                    # what you were driving when they stopped you (taken to the jail if you're locked up)
 var me_kind := ""                 # "challan" or "jail"
 var me_why := ""
 var me_cell: Dictionary = {}
@@ -659,14 +660,19 @@ func _me_tick(c: Dictionary, cop: Dictionary, dt: float) -> void:
 				(c.siren_player as AudioStreamPlayer3D).stop()
 				if not c.on:
 					var q: Vector2 = me + Vector2(5.0, 3.0)
+					for tryq in [me + Vector2(6.0, 3.5), me + Vector2(-6.0, 3.5), me + Vector2(6.0, -3.5), me + Vector2(-6.0, -3.5)]:
+						if not main.city.blocked(tryq, 1.2) and (OfficeRides.vehicle_of(String(main.my_act)) < 0 or not main.rides._hits(tryq, 1.5, OfficeRides.vehicle_of(String(main.my_act)))): q = tryq; break
 					c.pos = q; c.on = true; (c.node as Node3D).visible = true; (c.node as Node3D).position = Vector3(q.x, 0, q.y)
-				if String(main.my_act).begins_with("drive:"): main._stand_up()
+				me_vi = OfficeRides.vehicle_of(String(main.my_act))
+				if String(main.my_act).begins_with("drive:"): main._stand_up()       # it stays where you stopped
 				cop.pos = street._door(c); cop.speed = 2.6
 				street._say(cop, CHALLAN_SAY if me_kind == "challan" else ["Gaari se bahar!", "Haath upar!", "Tum giraftar ho!"])
 				_phase(c, "me_talk")
 		"me_talk":
 			var spot: Vector2 = me_spot(cop.pos)
 			cop.goal = spot if (cop.pos as Vector2).distance_to(me) > 1.9 else Vector2.INF
+			if float(c.pt) > 10.0 and (cop.pos as Vector2).distance_to(me) > 1.9 and not cop.has("face_to"):
+				cop.pos = spot; cop.goal = Vector2.INF      # can't get round to you (a railing, parked cars): he's there anyway
 			if (cop.goal as Vector2) == Vector2.INF and not cop.has("face_to"):
 				cop.face_to = me; c.pt = 0.0; cop.speed = 1.6
 				main.my_dir = ((cop.pos as Vector2) - me).normalized()
@@ -681,7 +687,7 @@ func _me_tick(c: Dictionary, cop: Dictionary, dt: float) -> void:
 			if cop.has("face_to") and float(c.pt) > (6.0 if me_kind == "challan" else 3.0):
 				cop.erase("face_to"); cop.seq = []
 				if me_kind == "challan":
-					main.arrested = false; me_car = {}
+					main.arrested = false; me_car = {}; me_vi = -1
 					c.pt = 9.5; c.pphase = "look"      # back to his car and on his way
 				else:
 					main.target = _rear_door(c); main.route_t = 0.0
@@ -737,6 +743,9 @@ func _me_tick(c: Dictionary, cop: Dictionary, dt: float) -> void:
 				me_cell_t = ME_JAIL_TIME
 				cop.goal = Vector2.INF; cop.face_to = me_cell.c; cop.seq = [["in_point", 0.0], ["idle_relaxed", 1.5]]; cop.si = 0; cop.st = 0.0
 				street._say(cop, ["Andar raho!", "Kal subah magistrate ke saamne"])
+				if me_vi >= 0:      # your car / bike is brought round and left outside the gate, for when you're out
+					main.rides.leave(me_vi, jail.P(7.5, -19.6), jail.ax)
+					if log_on: print("STREET police: your vehicle %d left outside the jail at %s" % [me_vi, main.rides.spot(me_vi)[0]])
 				me_car = {}
 				_phase(c, "lockup")
 
@@ -753,7 +762,10 @@ func _cell_tick(dt: float) -> void:
 		jail.clank(me_cell.door)
 		main.my_pos = me_cell.door
 		main.arrested = false; strikes = 0
-		_banner("Bail paid. You're free to go  ·  drive carefully!", 5.0, Color(0.6, 1.0, 0.6))
+		var ride := ""
+		if me_vi >= 0: ride = "  ·  your %s is outside the gate" % ("car" if OfficeRides.is_car(me_vi) else "bike")
+		me_vi = -1
+		_banner("Bail paid. You're free to go%s  ·  drive carefully!" % ride, 6.0, Color(0.6, 1.0, 0.6))
 
 
 func _banner(text: String, secs: float, col: Color) -> void:

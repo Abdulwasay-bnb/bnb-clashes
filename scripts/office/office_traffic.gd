@@ -226,6 +226,11 @@ func tick(dt: float, me: Vector2, on_ground: bool) -> void:
 	for i in cars.size():
 		var c: Dictionary = cars[i]
 		if c.on: obs.append([c.pos, float(c.size.x) * 0.9, c.h, i])
+	if main.rides != null:      # the cars and bikes you've left out on the road
+		for j in main.rides.left:
+			if driving and main.my_act == "drive:%d" % int(j): continue
+			var s: Array = main.rides.spot(int(j))
+			obs.append([s[0], 2.1 if OfficeRides.is_car(int(j)) else 0.9, s[1], -2])
 	var fresh := 0
 	for i in cars.size():
 		var c: Dictionary = cars[i]
@@ -266,13 +271,23 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 	var side := Vector2(-h.y, h.x)
 	var look: float = half.x + 2.0 + float(c.speed) * 0.9
 	var held_by_car := false
+	var held_by_foot := false
+	var dodge := 0.0          # steer round people (and parked cars) in the way: + to the left side
 	if c.ghost > 0.0: c.ghost -= dt
 	for o in obs:
 		if int(o[3]) == i: continue
 		var rel: Vector2 = o[0] - pos
 		var a := rel.dot(h)
 		if a <= 0.0 or a > look + float(o[1]): continue
-		if absf(rel.dot(side)) > half.y + float(o[1]) + 0.25: continue
+		var lat := rel.dot(side)
+		if absf(lat) > half.y + float(o[1]) + 0.25: continue
+		if int(o[3]) < 0 and (siren or float(c.get("foot_wait", 0.0)) > 2.5):
+			# on a call, or held up a while: go round them, slowly, keeping clear
+			dodge += (-1.0 if lat > 0.0 else 1.0) * clampf(1.0 - a / (look + float(o[1])), 0.3, 1.0)
+			var gap0 := a - half.x - float(o[1])
+			desired = minf(desired, 3.0 if gap0 > 1.0 else 1.2)
+			continue
+		if int(o[3]) < 0: held_by_foot = true
 		if int(o[3]) >= 0:
 			if c.ghost > 0.0 or reckless: continue
 			var oh: Vector2 = o[2]
@@ -290,6 +305,10 @@ func _drive(c: Dictionary, i: int, dt: float, obs: Array) -> void:
 		if along < -28.0 or along > -1.0 or lat < -1.0 or lat > float(s.span) + 1.5: continue
 		if light(int(s.group)) == 1 and along > -6.0: continue     # amber, too close to stop: go on
 		desired = minf(desired, maxf(-along - 2.0, 0.0) * 1.2)
+	c.foot_wait = float(c.get("foot_wait", 0.0)) + dt if held_by_foot and float(c.speed) < 0.5 else 0.0
+	if dodge != 0.0:
+		want = (want + side * clampf(dodge, -1.2, 1.2)).normalized()
+		ang = h.angle_to(want)
 	# stuck behind another car for long (a jam at a junction): squeeze on through it
 	if held_by_car and float(c.speed) < 0.3: c.wait += dt
 	else: c.wait = 0.0

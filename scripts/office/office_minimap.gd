@@ -95,6 +95,17 @@ func _draw_all() -> void:
 		if not Rect2(Vector2.ZERO, SIZE).grow(6.0).has_point(q): continue
 		var col: Color = main.STATUS_COL.get(String(v.get("status", "working")), Color(0.8, 0.8, 0.8))
 		draw_circle(q, 4.0, Color(0, 0, 0, 0.6)); draw_circle(q, 3.2, col)
+	# where to go, like a game's mission markers: the office, and your car or bike if you left it out;
+	# off the map they sit on its edge, pointing the way, with how far
+	if lvl == 0:
+		var o := float(OfficeFloors.X[0])
+		if not _indoors(): _waypoint(Vector2(o, -15.0), "OFFICE", Color(1.0, 0.82, 0.2))
+		var act := String(main.my_act)
+		for i in main.rides.left:
+			if act == "drive:%d" % int(i): continue
+			var s: Array = main.rides.spot(int(i))
+			if (s[0] as Vector2).distance_to(OfficeFloors.vehicles()[int(i)].p) < 3.0: continue      # back in its bay
+			_waypoint(s[0], "YOUR CAR" if OfficeRides.is_car(int(i)) else "YOUR BIKE", Color(0.35, 0.75, 1.0))
 	# you: an arrow the way you face, in the middle
 	var me := SIZE * 0.5
 	var d: Vector2 = main.my_dir if main.my_dir != Vector2.ZERO else Vector2(0, -1)
@@ -110,6 +121,37 @@ func _draw_all() -> void:
 	draw_string(small, Vector2(6, 15), title, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.149, 0.694, 0.808))
 	draw_string(small, Vector2(SIZE.x - 168, 15), "click to walk · wheel zooms · M", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 1, 1, 0.5))
 	draw_rect(Rect2(Vector2.ZERO, SIZE), Color(0.149, 0.694, 0.808, 0.6), false, 1.5)
+
+
+## A marker for a place: on the map, a dot in a ring with its name; off it, on the edge towards it
+## with an arrow and the distance.
+func _waypoint(p: Vector2, label: String, col: Color) -> void:
+	var q := _to_map(p)
+	var inner := Rect2(Vector2(12, 30), SIZE - Vector2(24, 42))
+	var fs := 11
+	if inner.has_point(q):
+		draw_circle(q, 6.5, Color(0, 0, 0, 0.6)); draw_circle(q, 5.0, col)
+		draw_arc(q, 9.0 + 1.5 * sin(Time.get_ticks_msec() * 0.004), 0, TAU, 20, Color(col, 0.7), 1.5)
+		var w := small.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(small, q + Vector2(-w / 2.0, -12.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
+		return
+	var c := SIZE * 0.5
+	var d := (q - c).normalized()
+	# where the line from the middle towards it leaves the inner frame
+	var k := INF
+	if d.x != 0.0: k = minf(k, ((inner.end.x if d.x > 0.0 else inner.position.x) - c.x) / d.x)
+	if d.y != 0.0: k = minf(k, ((inner.end.y if d.y > 0.0 else inner.position.y) - c.y) / d.y)
+	var e := c + d * k
+	var sd := Vector2(-d.y, d.x)
+	draw_colored_polygon(PackedVector2Array([e + d * 9.0, e - d * 2.0 + sd * 7.0, e - d * 2.0 - sd * 7.0]), col)
+	draw_circle(e - d * 6.0, 6.0, Color(0, 0, 0, 0.65)); draw_circle(e - d * 6.0, 4.5, col)
+	var m := (p - (main.my_pos as Vector2)).length()
+	var txt := "%s  %s" % [label, ("%d m" % int(m)) if m < 1000.0 else ("%.1f km" % (m / 1000.0))]
+	var tw := small.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	var tp := e - d * (absf(d.x) * (tw / 2.0 + 6.0) + absf(d.y) * 10.0 + 14.0) + Vector2(-tw / 2.0, 4.0)
+	tp.x = clampf(tp.x, 4.0, SIZE.x - tw - 4.0); tp.y = clampf(tp.y, 34.0, SIZE.y - 6.0)
+	draw_rect(Rect2(tp + Vector2(-3, -11), Vector2(tw + 6, 15)), Color(0, 0, 0, 0.55))
+	draw_string(small, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
 
 
 func _draw_floor(lvl: int) -> void:
