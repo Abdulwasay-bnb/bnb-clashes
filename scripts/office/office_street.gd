@@ -15,8 +15,9 @@ extends RefCounted
 ## - Now and then two people on the pavement fall out and fight, and a rickshaw breaks down: the driver
 ##   gets out, kicks it, and it coughs back to life.
 
-const DRIVERS := 6
+const DRIVERS := 5
 const DRIVER_R := 42.0            # drivers only for vehicles this close
+const CREW_R := 45.0              # the police and ambulance crews are drawn in their seats only this close to you
 const CRASH_EVERY := Vector2(40.0, 90.0)
 const FIGHT_EVERY := Vector2(70.0, 150.0)
 const BREAK_EVERY := Vector2(80.0, 160.0)
@@ -56,6 +57,7 @@ var honk_t := 0.0
 var _me_last := Vector2.INF
 var my_speed := 0.0
 var follow := false
+var off: Array = []               # testing (fps): parts switched off: "police", "amb", "street"
 var jail: OfficeJail
 var police: OfficePolice
 
@@ -84,7 +86,9 @@ func setup(m, t: OfficeTraffic) -> void:
 	if args.has("--break-now"): break_t = 0.0
 	if args.has("--street-quiet"): crash_t = 9999.0; fight_t = 9999.0; break_t = 9999.0
 	follow = args.has("--follow")     # testing: put you next to whatever happens
-	if main.city != null and main.city.root != null:
+	for w in ["police", "amb", "street"]:
+		if args.has("--no-" + w): off.append(w)
+	if main.city != null and main.city.root != null and not "police" in off:
 		jail = OfficeJail.new(); jail.setup(main, main.city)
 		police = OfficePolice.new(); police.setup(self, jail)
 		if args.has("--arrest-me"): police.test = ["crash"]      # testing: the police come for you
@@ -129,6 +133,14 @@ func _free_person() -> Dictionary:
 		if d > far: far = d; best = p
 	if not best.is_empty(): _unseat(best)
 	return best
+
+
+## The sitting pose, set once while somebody stays seated (it doesn't change, and every body re-posed
+## every frame was a good part of the street's cost). Any frame they're not in a seat starts it again.
+func sit_pose(p: Dictionary) -> void:
+	var f := Engine.get_process_frames()
+	if int(p.get("_sat_f", -9)) < f - 1: main._animate(p.rig, p.C, "m_sit", 0.0)
+	p._sat_f = f
 
 
 func _seat(p: Dictionary, c: Dictionary) -> void:
@@ -197,7 +209,7 @@ func _drivers(dt: float) -> void:
 		rig.global_position = n.global_transform * seat
 		rig.rotation = Vector3(0, n.global_rotation.y + PI, 0)
 		p.t = float(p.t) + dt
-		main._animate(rig, p.C, "m_sit", 0.0)
+		sit_pose(p)
 
 
 # ---------------------------------------------------------------- crashes
@@ -652,7 +664,7 @@ func _break_tick(ev: Dictionary, dt: float) -> bool:
 
 # ---------------------------------------------------------------- each frame
 func tick(dt: float, on_ground: bool) -> void:
-	if traffic == null or traffic.root == null: return
+	if traffic == null or traffic.root == null or "street" in off: return
 	dt = minf(dt, 0.1)
 	var me: Vector2 = main.my_pos
 	if _me_last != Vector2.INF: my_speed = lerpf(my_speed, me.distance_to(_me_last) / maxf(dt, 0.001), 0.3)
@@ -672,12 +684,17 @@ func tick(dt: float, on_ground: bool) -> void:
 	if pool.filter(func(q): return not q.get("held", false)).size() < DRIVERS and pool.size() < DRIVERS + 8:      # the drivers' bodies: one every few frames (more as the jail fills)
 		pool.append(_person(pool.size()))
 		return
-	if ambulances.is_empty(): _make_ambulances(); return
+	if ambulances.is_empty() and not "amb" in off: _make_ambulances(); return
 	if police != null and police.make_next(): return
+	var t0 := Time.get_ticks_usec()
 	_drivers(dt)
 	_collisions()
+	var t1 := Time.get_ticks_usec()
 	_ambulance_tick(dt)
+	var t2 := Time.get_ticks_usec()
 	if police != null: police.tick(dt)
+	var t3 := Time.get_ticks_usec()
+	main.prof("st_drivers", t1 - t0); main.prof("st_amb", t2 - t1); main.prof("st_police", t3 - t2)
 	var i := 0
 	while i < events.size():
 		var ev: Dictionary = events[i]
@@ -868,7 +885,7 @@ func _ambulance_tick(dt: float) -> void:
 			rig.visible = false; (med.bubble as Label3D).visible = false
 			continue
 		var phase := String(c.get("amb_phase", ""))
-		if on_call and OS.get_cmdline_user_args().has("--street-log") and int(blink_t * 5.0) % 15 == 0 and flash == 0:
+		if on_call and police != null and police.log_on and int(blink_t * 5.0) % 15 == 0 and flash == 0:
 			print("STREET amb %s: %.1f m to go, speed %.1f, wait %.1f, road %d" % [c.amb.name, (c.pos as Vector2).distance_to(c.dest), c.speed, c.wait, c.road])
 		if on_call and phase == "" and (c.pos as Vector2).distance_to(c.dest) < 13.0:
 			c.amb_phase = "out"; c.crashed = true; c.speed = 0.0; c.amb_t = 0.0
@@ -899,12 +916,13 @@ func _ambulance_tick(dt: float) -> void:
 			else:
 				c.amb_t = float(c.amb_t) + dt
 				continue
-		# driving: him at the wheel
-		rig.visible = true
+		# driving: him at the wheel (drawn only near you)
+		(med.bubble as Label3D).visible = false
+		rig.visible = (c.pos as Vector2).distance_to(main.my_pos) < CREW_R
+		if not rig.visible: med._sat_f = -9; continue
 		rig.global_position = n.global_transform * AMB_SEAT
 		rig.rotation = Vector3(0, n.global_rotation.y + PI, 0)
-		main._animate(rig, med.C, "m_sit", 0.0)
-		(med.bubble as Label3D).visible = false
+		sit_pose(med)
 
 
 ## The police have taken p: the rest of them calm down and go their ways (OfficePolice does the rest).

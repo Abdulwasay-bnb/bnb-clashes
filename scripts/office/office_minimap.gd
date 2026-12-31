@@ -75,6 +75,12 @@ func _gui_input(e: InputEvent) -> void:
 
 
 func _draw() -> void:
+	var t0 := Time.get_ticks_usec()
+	_draw_all()
+	main.prof("map_draw", Time.get_ticks_usec() - t0)
+
+
+func _draw_all() -> void:
 	if main == null or main.sim == null: return
 	draw_rect(Rect2(Vector2.ZERO, SIZE), Color(0.06, 0.05, 0.09, 0.92))
 	var lvl: int = main.level

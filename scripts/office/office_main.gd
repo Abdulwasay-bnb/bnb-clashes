@@ -952,6 +952,9 @@ func _init_me(m: Dictionary, spawn: Array) -> void:
 	loading.visible = false
 	if minimap == null:
 		minimap = OfficeMinimap.new(); layer.add_child(minimap); minimap.setup(self, small)
+		var dq := OS.get_cmdline_user_args()
+		if OS.has_feature("web"): dq = PackedStringArray(Array(str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('dbg') || ''", true)).split(",")).map(func(w): return "--" + w))
+		if dq.has("--no-map"): minimap.visible = false      # testing (fps): no map
 	_post({t = "costumes", names = Models.costume_names(String(C.id)), current = my_costume})
 
 
@@ -1744,7 +1747,15 @@ func _act_place(act: String) -> Array:
 
 
 func _process(dt: float) -> void:
+	_cpu_ms = lerpf(_cpu_ms, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, 0.05)
+	var ta := Time.get_ticks_usec()
+	_frame(dt)
+	prof("main_all", Time.get_ticks_usec() - ta)
+
+
+func _frame(dt: float) -> void:
 	if my_rig == null: return
+	var tp := Time.get_ticks_usec()
 	_move(dt)
 	if demo: _demo_tick(dt)
 	_anim_t += dt
@@ -1813,10 +1824,16 @@ func _process(dt: float) -> void:
 	party.plates(stations, busy)
 	rides.show_parked(_driven())
 	# the city round the parking: built as you come near; out there the camera sees much further
+	var t0 := Time.get_ticks_usec()
 	city.tick(cam, my_rig.position + Vector3(0, 1.0, 0), not fpp and close_cam == Vector3.ZERO)
+	var t1 := Time.get_ticks_usec()
 	if city.traffic != null: city.traffic.tick(dt, my_pos, level == 0)
+	var t2 := Time.get_ticks_usec()
 	if street != null: street.tick(dt, level == 0)
+	var t3 := Time.get_ticks_usec()
 	npcs.tick(dt, my_pos, level)
+	var t4 := Time.get_ticks_usec()
+	prof("city", t1 - t0); prof("traffic", t2 - t1); prof("street", t3 - t2); prof("npcs", t4 - t3); prof("main_pre", t0 - tp)
 	cam.far = 600.0 if level == 0 else 160.0
 	# outdoors on the ground: the real sky and a light haze that hides where the city stops being drawn
 	env.background_mode = Environment.BG_SKY if level == 0 else Environment.BG_COLOR
@@ -2078,10 +2095,22 @@ func _press_e_later(secs: float) -> void:
 	print("after E at ", my_pos, " act ", my_act, " blocked ", _blocked(my_pos), " room ", room_at(my_pos))
 
 
+var _cpu_ms := 0.0       # desktop checks: the frame's script time, smoothed (printed with --shot)
+var _prof := {}          # desktop checks: each part's time a frame, smoothed (ms)
+
+
+func prof(part: String, usec: int) -> void:
+	_prof[part] = lerpf(float(_prof.get(part, 0.0)), usec / 1000.0, 0.05)
+
+
 func _shot_later(path: String) -> void:
 	await get_tree().create_timer(4.0 if _jump_wait <= 0.0 else _jump_wait).timeout
 	print("prompt: ", _prompt, " at ", my_pos, " closed ", _ceo_closed(), " moving ", my_moving, " target ", target, " act ", my_act, " t ", my_act_t, " level ", level, " fade ", fade.color.a, " cam ", cam.position)
-	print("perf fps ", Engine.get_frames_per_second(), " draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " prims ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	print("perf fps ", Engine.get_frames_per_second(), " draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), " prims ", Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+		" objects ", Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), " cpu_ms ", snappedf(_cpu_ms, 0.01), " nodes ", Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var pr := {}
+	for k in _prof: pr[k] = snappedf(float(_prof[k]), 0.01)
+	print("perf parts ", pr)
 	get_viewport().get_texture().get_image().save_png(path)
 	get_tree().quit()
 

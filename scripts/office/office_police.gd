@@ -203,11 +203,12 @@ func _log(s: String) -> void:
 func _seat(p: Dictionary, c: Dictionary, seat: Vector3) -> void:
 	var n: Node3D = c.node
 	var rig: Node3D = p.rig
-	rig.visible = n.visible
+	(p.bubble as Label3D).visible = false
+	rig.visible = n.visible and (c.pos as Vector2).distance_to(main.my_pos) < street.CREW_R      # far off: not drawn
+	if not rig.visible: p._sat_f = -9; return
 	rig.global_position = n.global_transform * seat
 	rig.rotation = Vector3(0, n.global_rotation.y + PI, 0)
-	main._animate(rig, p.C, "m_sit", 0.0)
-	(p.bubble as Label3D).visible = false
+	street.sit_pose(p)
 
 
 func _rear_door(c: Dictionary) -> Vector2:
